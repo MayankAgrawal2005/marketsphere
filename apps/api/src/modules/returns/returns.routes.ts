@@ -79,6 +79,7 @@ returnsRouter.get(
 returnsRouter.post(
   "/",
   requireAuth,
+  requireRoles("CUSTOMER"),
   validateBody(createReturnSchema),
   async (req, res, next) => {
     try {

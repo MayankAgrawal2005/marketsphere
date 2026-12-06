@@ -24,7 +24,10 @@ function slugify(input: string): string {
 const createProductSchema = z.object({
   categoryId: z.string().min(1),
   name: z.string().min(2).max(160).trim(),
+  brand: z.string().max(100).trim().optional(),
   description: z.string().min(10).max(4000).trim(),
+  specifications: z.record(z.string()).optional(),
+  attributes: z.record(z.string()).optional(),
   status: z.enum(["DRAFT", "ACTIVE", "INACTIVE"]).default("DRAFT"),
   variants: z
     .array(
@@ -44,7 +47,10 @@ const createProductSchema = z.object({
 const updateProductSchema = z.object({
   categoryId: z.string().min(1).optional(),
   name: z.string().min(2).max(160).trim().optional(),
+  brand: z.string().max(100).trim().nullable().optional(),
   description: z.string().min(10).max(4000).trim().optional(),
+  specifications: z.record(z.string()).nullable().optional(),
+  attributes: z.record(z.string()).nullable().optional(),
   status: z.enum(["DRAFT", "ACTIVE", "INACTIVE"]).optional(),
 });
 
@@ -289,10 +295,20 @@ catalogRouter.get(
         orderBy: { updatedAt: "desc" },
         include: {
           category: { select: { id: true, name: true } },
-          images: { orderBy: [{ isCover: "desc" }, { sortOrder: "asc" }], take: 1 },
+          images: { orderBy: [{ isCover: "desc" }, { sortOrder: "asc" }] },
           variants: {
             where: { deletedAt: null },
-            include: { inventoryBalances: true },
+            include: {
+              inventoryBalances: true,
+              inboundItems: {
+                where: {
+                  inboundShipment: {
+                    status: { in: ["APPROVED", "IN_TRANSIT", "RECEIVING", "PARTIALLY_RECEIVED"] },
+                  },
+                },
+                select: { expectedQty: true, receivedQty: true },
+              },
+            },
           },
         },
       });
@@ -323,8 +339,11 @@ catalogRouter.post(
           sellerId: seller.id,
           categoryId: req.body.categoryId,
           name: req.body.name,
+          brand: req.body.brand ?? null,
           slug,
           description: req.body.description,
+          specifications: req.body.specifications ?? undefined,
+          attributes: req.body.attributes ?? undefined,
           status: req.body.status,
           variants: req.body.variants
             ? {

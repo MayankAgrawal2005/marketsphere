@@ -21,6 +21,7 @@ export const paymentsRouter = Router();
 paymentsRouter.post(
   "/sessions",
   requireAuth,
+  requireRoles("CUSTOMER"),
   validateBody(
     z.object({
       orderId: z.string().min(1),
@@ -45,6 +46,7 @@ paymentsRouter.post(
 paymentsRouter.post(
   "/simulator/complete",
   requireAuth,
+  requireRoles("CUSTOMER"),
   validateBody(
     z.object({
       orderId: z.string().min(1),
@@ -192,6 +194,7 @@ paymentsRouter.post("/webhooks/stripe", async (req, res, next) => {
 paymentsRouter.post(
   "/razorpay/verify",
   requireAuth,
+  requireRoles("CUSTOMER"),
   validateBody(
     z.object({
       orderId: z.string().min(1),

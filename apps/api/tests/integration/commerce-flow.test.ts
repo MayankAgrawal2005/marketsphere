@@ -17,6 +17,10 @@ let dbReady = false;
 async function resetTestDatabase() {
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE
+      "InboundReceiptLine",
+      "InboundReceipt",
+      "InboundShipmentItem",
+      "InboundShipment",
       "BulkImportJob",
       "ShippingWebhookEvent",
       "EmailDeliveryLog",
@@ -685,5 +689,114 @@ describe("MarketSphere Real PostgreSQL Integration Suite", () => {
     ]);
 
     expect([c1.status, c2.status].sort()).toEqual([201, 400]);
+  });
+
+  it("enforces non-customer cart/checkout rejection and full inbound stock shipment lifecycle", async () => {
+    if (!dbReady) return;
+
+    // 1. Non-customer roles (ADMIN, SELLER, WAREHOUSE_OPERATOR) cannot add to cart or checkout
+    for (const token of [adminToken, sellerToken, whOpToken]) {
+      const cartBlock = await request(app)
+        .post("/api/v1/cart/items")
+        .set("Authorization", `Bearer ${token}`)
+        .send({ variantId: variantMultiId, quantity: 1 });
+      expect(cartBlock.status).toBe(403);
+
+      const chkBlock = await request(app)
+        .post("/api/v1/checkout")
+        .set("Authorization", `Bearer ${token}`)
+        .send({ addressId: custAAddressId });
+      expect(chkBlock.status).toBe(403);
+    }
+
+    // 2. Seller creates a new product (begins with 0 available inventory)
+    const newProd = await request(app)
+      .post("/api/v1/catalog/seller/products")
+      .set("Authorization", `Bearer ${sellerToken}`)
+      .send({
+        categoryId,
+        name: "Inbound Cotton Jacket",
+        brand: "TestBrand",
+        description: "Breathable cotton jacket replenished via inbound stock workflow.",
+        status: "ACTIVE",
+        variants: [{ sku: "INB-JKT-1", title: "Medium", pricePaise: 199900 }],
+      });
+    expect(newProd.status).toBe(201);
+    const newVariantId = newProd.body.data.product.variants[0].id;
+
+    // 3. Seller submits inbound shipment of 20 units (must NOT increase inventory yet)
+    const inbCreate = await request(app)
+      .post("/api/v1/inbound")
+      .set("Authorization", `Bearer ${sellerToken}`)
+      .send({
+        warehouseId,
+        notes: "2 cartons",
+        items: [{ variantId: newVariantId, expectedQty: 20 }],
+      });
+    expect(inbCreate.status).toBe(201);
+    const inboundId = inbCreate.body.data.shipment.id;
+    const inboundItemId = inbCreate.body.data.shipment.items[0].id;
+
+    const zeroBal = await prisma.inventoryBalance.findUnique({
+      where: { variantId_warehouseId: { variantId: newVariantId, warehouseId } },
+    });
+    expect(zeroBal).toBeNull();
+
+    // 4. Warehouse approves, seller dispatches, warehouse partially receives (15 accepted, 2 damaged)
+    const revRes = await request(app)
+      .post(`/api/v1/inbound/${inboundId}/review`)
+      .set("Authorization", `Bearer ${whOpToken}`)
+      .send({ decision: "APPROVED", reason: "Slot scheduled" });
+    expect(revRes.status).toBe(200);
+
+    const dispRes = await request(app)
+      .post(`/api/v1/inbound/${inboundId}/dispatch`)
+      .set("Authorization", `Bearer ${sellerToken}`)
+      .send({ carrierRef: "BLUEDART-991" });
+    expect(dispRes.status).toBe(200);
+
+    const recRes = await request(app)
+      .post(`/api/v1/inbound/${inboundId}/receive`)
+      .set("Authorization", `Bearer ${whOpToken}`)
+      .send({
+        idempotencyKey: "inb-rcpt-1",
+        lines: [{ inboundShipmentItemId: inboundItemId, receivedQty: 17, acceptedQty: 15, damagedQty: 2 }],
+      });
+    expect(recRes.status).toBe(201);
+    expect(recRes.body.data.shipment.status).toBe("PARTIALLY_RECEIVED");
+
+    // Duplicate receipt idempotency returns same receipt without double counting
+    const dupRec = await request(app)
+      .post(`/api/v1/inbound/${inboundId}/receive`)
+      .set("Authorization", `Bearer ${whOpToken}`)
+      .send({
+        idempotencyKey: "inb-rcpt-1",
+        lines: [{ inboundShipmentItemId: inboundItemId, receivedQty: 17, acceptedQty: 15, damagedQty: 2 }],
+      });
+    expect(dupRec.status).toBe(200);
+    expect(dupRec.body.data.deduplicated).toBe(true);
+
+    // Excess receipt (> remaining 3) is rejected
+    const excessRec = await request(app)
+      .post(`/api/v1/inbound/${inboundId}/receive`)
+      .set("Authorization", `Bearer ${whOpToken}`)
+      .send({
+        idempotencyKey: "inb-rcpt-excess",
+        lines: [{ inboundShipmentItemId: inboundItemId, receivedQty: 5, acceptedQty: 5, damagedQty: 0 }],
+      });
+    expect(excessRec.status).toBe(409);
+
+    // Close partial shipment with discrepancy reason (3 missing)
+    const closeRes = await request(app)
+      .post(`/api/v1/inbound/${inboundId}/complete`)
+      .set("Authorization", `Bearer ${whOpToken}`)
+      .send({ reason: "3 units missing in carton" });
+    expect(closeRes.status).toBe(200);
+
+    const finalBal = await prisma.inventoryBalance.findUniqueOrThrow({
+      where: { variantId_warehouseId: { variantId: newVariantId, warehouseId } },
+    });
+    expect(finalBal.onHandQty).toBe(15);
+    expect(finalBal.quarantinedQty).toBe(2);
   });
 });

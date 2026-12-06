@@ -35,6 +35,7 @@ import { reportsRouter } from "./modules/reports/reports.routes.js";
 import { auditRouter } from "./modules/audit/audit.routes.js";
 import { importsRouter } from "./modules/imports/imports.routes.js";
 import { recommendationsRouter } from "./modules/recommendations/recommendations.routes.js";
+import { inboundRouter } from "./modules/inbound/inbound.routes.js";
 
 export function createApp() {
   const app = express();
@@ -124,6 +125,7 @@ export function createApp() {
   app.use("/api/v1/audit", auditRouter);
   app.use("/api/v1/imports", importsRouter);
   app.use("/api/v1/recommendations", recommendationsRouter);
+  app.use("/api/v1/inbound", inboundRouter);
 
   app.use(errorHandler);
   return app;

@@ -5,7 +5,7 @@ import { prisma } from "../../lib/prisma.js";
 import { optionalAuth } from "../../middleware/auth.js";
 import { validateBody } from "../../middleware/validate.js";
 import { sendSuccess } from "../../lib/response.js";
-import { BadRequestError, NotFoundError } from "../../lib/errors.js";
+import { BadRequestError, ForbiddenError, NotFoundError } from "../../lib/errors.js";
 import { calculatePricingAuthoritative } from "../promotions/pricing.engine.js";
 import { validatePromotionForUser } from "../promotions/promotions.routes.js";
 
@@ -165,6 +165,9 @@ cartRouter.get("/", optionalAuth, async (req, res, next) => {
 
 cartRouter.post("/items", optionalAuth, validateBody(addItemSchema), async (req, res, next) => {
   try {
+    if (req.user && req.user.role !== "CUSTOMER") {
+      throw new ForbiddenError("Only customer accounts can add items to a cart.");
+    }
     const guestToken = req.header("x-guest-cart-token") ?? undefined;
     const variant = await prisma.productVariant.findUnique({
       where: { id: req.body.variantId },
@@ -234,6 +237,9 @@ cartRouter.patch(
   validateBody(updateItemSchema),
   async (req, res, next) => {
     try {
+      if (req.user && req.user.role !== "CUSTOMER") {
+        throw new ForbiddenError("Only customer accounts can modify a cart.");
+      }
       const guestToken = req.header("x-guest-cart-token") ?? undefined;
       const cart = await resolveOrCreateCart(req.user?.id, guestToken);
       const item = await prisma.cartItem.findUnique({
@@ -271,6 +277,9 @@ cartRouter.patch(
 
 cartRouter.delete("/items/:itemId", optionalAuth, async (req, res, next) => {
   try {
+    if (req.user && req.user.role !== "CUSTOMER") {
+      throw new ForbiddenError("Only customer accounts can modify a cart.");
+    }
     const guestToken = req.header("x-guest-cart-token") ?? undefined;
     const cart = await resolveOrCreateCart(req.user?.id, guestToken);
     await prisma.cartItem.deleteMany({

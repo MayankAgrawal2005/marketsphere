@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { z } from "zod";
-import { requireAuth } from "../../middleware/auth.js";
+import { requireAuth, requireRoles } from "../../middleware/auth.js";
 import { validateBody } from "../../middleware/validate.js";
 import { sendSuccess } from "../../lib/response.js";
 import { createCheckoutOrder } from "./checkout.service.js";
@@ -13,7 +13,12 @@ const checkoutSchema = z.object({
   idempotencyKey: z.string().max(100).optional(),
 });
 
-checkoutRouter.post("/", requireAuth, validateBody(checkoutSchema), async (req, res, next) => {
+checkoutRouter.post(
+  "/",
+  requireAuth,
+  requireRoles("CUSTOMER"),
+  validateBody(checkoutSchema),
+  async (req, res, next) => {
   try {
     const order = await createCheckoutOrder({
       userId: req.user!.id,

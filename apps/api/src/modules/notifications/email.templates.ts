@@ -233,3 +233,49 @@ export function buildRefundConfirmedTemplate(params: {
   );
   return { subject, html, text: `Test refund of ${amt} for order ${params.orderNumber} processed.` };
 }
+
+export function buildInboundShipmentTemplate(params: {
+  storeName: string;
+  shipmentRef: string;
+  status: string;
+  warehouseName: string;
+  note?: string | null;
+}): Omit<EmailMessage, "to"> {
+  const subject = `Stock Shipment ${params.shipmentRef}: ${params.status.replaceAll("_", " ")}`;
+  const html = wrapLayout(
+    subject,
+    `<h2 style="margin:0 0 12px;font-size:20px;">Inbound Stock Update</h2>
+     <p style="font-size:14px;line-height:1.6;color:#334155;">Store <strong>${escapeHtml(
+       params.storeName
+     )}</strong> — shipment <strong>${escapeHtml(params.shipmentRef)}</strong> for <strong>${escapeHtml(
+      params.warehouseName
+    )}</strong> is now <strong>${escapeHtml(params.status.replaceAll("_", " "))}</strong>.</p>
+     ${params.note ? `<p style="font-size:13px;color:#475569;">Note: ${escapeHtml(params.note)}</p>` : ""}`
+  );
+  return {
+    subject,
+    html,
+    text: `Inbound stock shipment ${params.shipmentRef} (${params.warehouseName}) is now ${params.status}.`,
+  };
+}
+
+export function buildStaffWelcomeTemplate(params: {
+  fullName: string;
+  role: string;
+}): Omit<EmailMessage, "to"> {
+  const subject = "Your MarketSphere Staff Account Is Ready";
+  const html = wrapLayout(
+    subject,
+    `<h2 style="margin:0 0 12px;font-size:20px;">Welcome to MarketSphere Operations</h2>
+     <p style="font-size:14px;line-height:1.6;color:#334155;">Hi ${escapeHtml(
+       params.fullName
+     )}, an administrator has activated your <strong>${escapeHtml(
+      params.role.replaceAll("_", " ")
+    )}</strong> account on MarketSphere.</p>`
+  );
+  return {
+    subject,
+    html,
+    text: `Hi ${params.fullName}, your MarketSphere ${params.role} account has been activated.`,
+  };
+}

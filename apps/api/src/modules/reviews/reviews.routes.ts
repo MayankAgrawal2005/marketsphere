@@ -64,7 +64,7 @@ reviewsRouter.get("/seller", requireAuth, requireRoles("SELLER"), async (req, re
   }
 });
 
-reviewsRouter.post("/", requireAuth, validateBody(createReviewSchema), async (req, res, next) => {
+reviewsRouter.post("/", requireAuth, requireRoles("CUSTOMER"), validateBody(createReviewSchema), async (req, res, next) => {
   try {
     const orderItem = await prisma.orderItem.findUnique({
       where: { id: req.body.orderItemId },
@@ -104,6 +104,7 @@ reviewsRouter.post("/", requireAuth, validateBody(createReviewSchema), async (re
 reviewsRouter.patch(
   "/:id",
   requireAuth,
+  requireRoles("CUSTOMER"),
   validateBody(
     z.object({
       rating: z.number().int().min(1).max(5).optional(),

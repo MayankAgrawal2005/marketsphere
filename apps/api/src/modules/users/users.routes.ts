@@ -6,6 +6,7 @@ import { requireAuth, requireRoles } from "../../middleware/auth.js";
 import { validateBody } from "../../middleware/validate.js";
 import { sendPaginated, sendSuccess } from "../../lib/response.js";
 import { recordAuditLog } from "../../lib/audit.js";
+import { enqueueOutboxEvent } from "../../lib/outbox.js";
 import { ConflictError, ForbiddenError, NotFoundError } from "../../lib/errors.js";
 
 export const usersRouter = Router();
@@ -243,6 +244,14 @@ usersRouter.post(
             metadata: { role: req.body.role },
             requestId: req.requestId,
           },
+          tx
+        );
+
+        await enqueueOutboxEvent(
+          "EMAIL_STAFF_WELCOME",
+          "User",
+          created.id,
+          { email: created.email, fullName: created.fullName, role: created.role },
           tx
         );
 

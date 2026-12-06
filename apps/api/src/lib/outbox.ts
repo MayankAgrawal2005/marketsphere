@@ -4,6 +4,7 @@ import { prisma } from "./prisma.js";
 import { logger } from "./logger.js";
 import { sendTransactionalEmail } from "../modules/notifications/email.service.js";
 import {
+  buildInboundShipmentTemplate,
   buildOrderConfirmedTemplate,
   buildOrderDeliveredTemplate,
   buildPasswordResetTemplate,
@@ -13,6 +14,7 @@ import {
   buildSellerAppliedTemplate,
   buildSellerStatusTemplate,
   buildShipmentDispatchedTemplate,
+  buildStaffWelcomeTemplate,
   buildWelcomeTemplate,
 } from "../modules/notifications/email.templates.js";
 
@@ -204,6 +206,41 @@ async function dispatchOutboxEmail(ev: {
       outboxEventId: ev.id,
       to: payload.email,
       templateName: "REFUND_CONFIRMED",
+      ...tpl,
+    });
+    if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");
+    return;
+  }
+
+  if (ev.eventType === "EMAIL_INBOUND_SHIPMENT_UPDATE" && typeof payload.email === "string") {
+    const tpl = buildInboundShipmentTemplate({
+      storeName: String(payload.storeName ?? "Seller"),
+      shipmentRef: String(payload.shipmentRef ?? ""),
+      status: String(payload.status ?? "UPDATED"),
+      warehouseName: String(payload.warehouseName ?? "Warehouse"),
+      note: typeof payload.note === "string" ? payload.note : null,
+    });
+    const res = await sendTransactionalEmail({
+      dedupeKey: `outbox:${ev.id}`,
+      outboxEventId: ev.id,
+      to: payload.email,
+      templateName: "INBOUND_SHIPMENT_UPDATE",
+      ...tpl,
+    });
+    if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");
+    return;
+  }
+
+  if (ev.eventType === "EMAIL_STAFF_WELCOME" && typeof payload.email === "string") {
+    const tpl = buildStaffWelcomeTemplate({
+      fullName: String(payload.fullName ?? "Team Member"),
+      role: String(payload.role ?? "STAFF"),
+    });
+    const res = await sendTransactionalEmail({
+      dedupeKey: `outbox:${ev.id}`,
+      outboxEventId: ev.id,
+      to: payload.email,
+      templateName: "STAFF_WELCOME",
       ...tpl,
     });
     if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");
