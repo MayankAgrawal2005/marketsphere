@@ -1,0 +1,123 @@
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000/api/v1";
+
+export const API_ORIGIN = API_BASE.replace(/\/api\/v1$/, "");
+
+export function resolveImageUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (url.startsWith("http://") || url.startsWith("https://")) return url;
+  return `${API_ORIGIN}${url}`;
+}
+
+export function getGuestCartToken(): string {
+  if (typeof window === "undefined") return "";
+  let token = window.localStorage.getItem("ms_guest_cart_token");
+  if (!token) {
+    token = crypto.randomUUID();
+    window.localStorage.setItem("ms_guest_cart_token", token);
+  }
+  return token;
+}
+
+export class ApiClientError extends Error {
+  public readonly statusCode: number;
+  public readonly code: string;
+
+  constructor(statusCode: number, code: string, message: string) {
+    super(message);
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
+
+let refreshPromise: Promise<boolean> | null = null;
+
+async function tryRefreshSession(): Promise<boolean> {
+  if (refreshPromise) return refreshPromise;
+  refreshPromise = (async () => {
+    try {
+      const res = await fetch(`${API_BASE}/auth/refresh`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+      });
+      return res.ok;
+    } catch {
+      return false;
+    } finally {
+      refreshPromise = null;
+    }
+  })();
+  return refreshPromise;
+}
+
+export async function apiRequest<T>(
+  path: string,
+  options: RequestInit & { skipAuthRefresh?: boolean } = {}
+): Promise<T> {
+  const { skipAuthRefresh, headers, ...rest } = options;
+  const isFormData = typeof FormData !== "undefined" && rest.body instanceof FormData;
+  const guestToken = typeof window !== "undefined" ? getGuestCartToken() : "";
+
+  const reqHeaders: Record<string, string> = {
+    ...(isFormData ? {} : { "Content-Type": "application/json" }),
+    ...(guestToken ? { "x-guest-cart-token": guestToken } : {}),
+    ...(headers as Record<string, string> | undefined),
+  };
+
+  let res = await fetch(`${API_BASE}${path}`, {
+    ...rest,
+    credentials: "include",
+    headers: reqHeaders,
+  });
+
+  if (res.status === 401 && !skipAuthRefresh && !path.startsWith("/auth/login") && !path.startsWith("/auth/refresh")) {
+    const refreshed = await tryRefreshSession();
+    if (refreshed) {
+      res = await fetch(`${API_BASE}${path}`, {
+        ...rest,
+        credentials: "include",
+        headers: reqHeaders,
+      });
+    }
+  }
+
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.success) {
+    throw new ApiClientError(
+      res.status,
+      json?.error?.code ?? "REQUEST_FAILED",
+      json?.error?.message ?? "We couldn't complete your request. Please try again."
+    );
+  }
+
+  return json.data as T;
+}
+
+export async function apiPaginated<T>(
+  path: string
+): Promise<{ items: T[]; page: number; limit: number; total: number; totalPages: number }> {
+  const guestToken = typeof window !== "undefined" ? getGuestCartToken() : "";
+  const res = await fetch(`${API_BASE}${path}`, {
+    credentials: "include",
+    headers: {
+      "Content-Type": "application/json",
+      ...(guestToken ? { "x-guest-cart-token": guestToken } : {}),
+    },
+  });
+  const json = await res.json().catch(() => null);
+  if (!res.ok || !json?.success) {
+    throw new ApiClientError(
+      res.status,
+      json?.error?.code ?? "REQUEST_FAILED",
+      json?.error?.message ?? "We couldn't complete your request. Please try again."
+    );
+  }
+  return {
+    items: json.data as T[],
+    page: json.meta?.page ?? 1,
+    limit: json.meta?.limit ?? 12,
+    total: json.meta?.total ?? 0,
+    totalPages: json.meta?.totalPages ?? 1,
+  };
+}

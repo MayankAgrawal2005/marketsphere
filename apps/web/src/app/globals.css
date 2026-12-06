@@ -1,0 +1,18 @@
+@import "tailwindcss";
+
+:root {
+  --ms-bg: #f8fafc;
+  --ms-surface: #ffffff;
+  --ms-text: #0f172a;
+  --ms-muted: #475569;
+  --ms-border: #e2e8f0;
+  --ms-primary: #4f46e5;
+  --ms-primary-hover: #4338ca;
+}
+
+body {
+  background-color: var(--ms-bg);
+  color: var(--ms-text);
+  font-family: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
