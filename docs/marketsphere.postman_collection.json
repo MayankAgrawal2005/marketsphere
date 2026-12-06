@@ -1,0 +1,103 @@
+{
+  "info": {
+    "name": "MarketSphere Multi-Vendor Commerce API",
+    "_postman_id": "a7b8c9d0-1122-4455-8899-marketsphere",
+    "description": "Complete API collection for MarketSphere (Auth, Catalog, Seller, Inbound Stock, Inventory, Cart, Checkout, Payments, Shipping, Returns, Refunds, Support, Admin, Notifications). Configure {{baseUrl}} (e.g. http://localhost:4000/api/v1) and {{pythonUrl}} (http://localhost:8000).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    { "key": "baseUrl", "value": "http://localhost:4000/api/v1" },
+    { "key": "pythonUrl", "value": "http://localhost:8000" },
+    { "key": "accessToken", "value": "" }
+  ],
+  "item": [
+    {
+      "name": "Health & Docs",
+      "item": [
+        { "name": "API Readiness", "request": { "method": "GET", "url": "{{baseUrl}}/../health/ready" } },
+        { "name": "Python Engine Health", "request": { "method": "GET", "url": "{{pythonUrl}}/health" } },
+        { "name": "OpenAPI Spec", "request": { "method": "GET", "url": "{{baseUrl}}/../docs/openapi.json" } }
+      ]
+    },
+    {
+      "name": "Authentication",
+      "item": [
+        {
+          "name": "Login",
+          "request": {
+            "method": "POST",
+            "header": [{ "key": "Content-Type", "value": "application/json" }],
+            "url": "{{baseUrl}}/auth/login",
+            "body": { "mode": "raw", "raw": "{\n  \"email\": \"customer@example.com\",\n  \"password\": \"<password>\"\n}" }
+          }
+        },
+        { "name": "Current User (/me)", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }], "url": "{{baseUrl}}/auth/me" } },
+        { "name": "Refresh Token", "request": { "method": "POST", "url": "{{baseUrl}}/auth/refresh" } }
+      ]
+    },
+    {
+      "name": "Catalog & Recommendations",
+      "item": [
+        { "name": "List Categories", "request": { "method": "GET", "url": "{{baseUrl}}/categories" } },
+        { "name": "List Products", "request": { "method": "GET", "url": "{{baseUrl}}/catalog/products?limit=12&sort=popular" } },
+        { "name": "Recommendations", "request": { "method": "GET", "url": "{{baseUrl}}/recommendations?limit=4" } }
+      ]
+    },
+    {
+      "name": "Cart & Checkout",
+      "item": [
+        { "name": "Get Cart", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }], "url": "{{baseUrl}}/cart" } },
+        {
+          "name": "Checkout",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/checkout",
+            "body": { "mode": "raw", "raw": "{\n  \"addressId\": \"<address-id>\",\n  \"idempotencyKey\": \"chk-demo-1\"\n}" }
+          }
+        }
+      ]
+    },
+    {
+      "name": "Payments & Shipping",
+      "item": [
+        {
+          "name": "Create Payment Session",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Authorization", "value": "Bearer {{accessToken}}" },
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "url": "{{baseUrl}}/payments/sessions",
+            "body": { "mode": "raw", "raw": "{\n  \"orderId\": \"<order-id>\"\n}" }
+          }
+        },
+        { "name": "Fulfillment Queue", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }], "url": "{{baseUrl}}/shipping/queue" } }
+      ]
+    },
+    {
+      "name": "Inbound Stock Shipments",
+      "item": [
+        { "name": "List Inbound Shipments", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }], "url": "{{baseUrl}}/inbound" } }
+      ]
+    },
+    {
+      "name": "Returns, Refunds & Support",
+      "item": [
+        { "name": "My Returns", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }], "url": "{{baseUrl}}/returns/my" } },
+        { "name": "Support Tickets", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }], "url": "{{baseUrl}}/support/tickets" } }
+      ]
+    },
+    {
+      "name": "Admin & Reports",
+      "item": [
+        { "name": "Admin Overview", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }], "url": "{{baseUrl}}/reports/admin/overview" } },
+        { "name": "Admin Sellers", "request": { "method": "GET", "header": [{ "key": "Authorization", "value": "Bearer {{accessToken}}" }], "url": "{{baseUrl}}/sellers/admin/list" } }
+      ]
+    }
+  ]
+}

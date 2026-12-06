@@ -1,0 +1,110 @@
+name: MarketSphere CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres_ci_password
+          POSTGRES_DB: marketsphere_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Secret hygiene check
+        run: |
+          if git ls-files | grep -E '\.(env|crt|pem|key)$' | grep -v '\.env\.example$'; then
+            echo "ERROR: Sensitive env/cert/key file tracked in git!"
+            exit 1
+          fi
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install Python dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r services/commerce-engine/requirements.txt pytest httpx
+
+      - name: Generate Prisma Client and migrate isolated test DB
+        env:
+          DATABASE_URL: postgresql://postgres:postgres_ci_password@localhost:5432/marketsphere_test
+          DIRECT_URL: postgresql://postgres:postgres_ci_password@localhost:5432/marketsphere_test
+        run: |
+          npx prisma generate --schema=apps/api/prisma/schema.prisma
+          npx prisma migrate deploy --schema=apps/api/prisma/schema.prisma
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Backend unit tests
+        run: npm run test:unit --workspace=@marketsphere/api
+
+      - name: Backend isolated PostgreSQL integration tests
+        env:
+          NODE_ENV: test
+          TEST_DATABASE_URL: postgresql://postgres:postgres_ci_password@localhost:5432/marketsphere_test
+          DATABASE_URL: postgresql://postgres:postgres_ci_password@localhost:5432/marketsphere_test
+          DIRECT_URL: postgresql://postgres:postgres_ci_password@localhost:5432/marketsphere_test
+          REDIS_URL: redis://localhost:6379
+          JWT_ACCESS_SECRET: ci-test-access-secret-value-at-least-32-chars
+          JWT_REFRESH_SECRET: ci-test-refresh-secret-value-at-least-32-chars
+          EMAIL_PROVIDER: console
+          PAYMENT_PROVIDER: simulator
+          SHIPPING_PROVIDER: internal
+        run: npm run test:integration --workspace=@marketsphere/api
+
+      - name: Frontend component tests
+        run: npm run test:web
+
+      - name: Python commerce engine tests
+        env:
+          INTERNAL_SERVICE_SECRET: dev-internal-service-secret
+        run: python -m pytest services/commerce-engine/tests -c services/commerce-engine/pyproject.toml --rootdir=services/commerce-engine -v
+
+      - name: Production builds
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:4000/api/v1
+        run: npm run build:shared && npm run build:api && npm run build:web

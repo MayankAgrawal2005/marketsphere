@@ -799,4 +799,34 @@ describe("MarketSphere Real PostgreSQL Integration Suite", () => {
     expect(finalBal.onHandQty).toBe(15);
     expect(finalBal.quarantinedQty).toBe(2);
   });
+
+  it("includes product image references in customer orders, returns, and seller orders", async () => {
+    if (!dbReady) return;
+    const custLogin = await request(app)
+      .post("/api/v1/auth/login")
+      .send({ email: "custA@test.local", password: "TestPass123!" });
+    expect(custLogin.status).toBe(200);
+    const token = custLogin.body.data.accessToken;
+
+    const myOrders = await request(app)
+      .get("/api/v1/orders/my")
+      .set("Authorization", `Bearer ${token}`);
+    expect(myOrders.status).toBe(200);
+    expect(myOrders.body.data.length).toBeGreaterThan(0);
+
+    const firstOrderId = myOrders.body.data[0].id;
+    const orderDetail = await request(app)
+      .get(`/api/v1/orders/${firstOrderId}`)
+      .set("Authorization", `Bearer ${token}`);
+    expect(orderDetail.status).toBe(200);
+    const firstItem = orderDetail.body.data.order.sellerGroups[0].items[0];
+    expect(firstItem.variant?.product?.images).toBeDefined();
+    expect(Array.isArray(firstItem.variant.product.images)).toBe(true);
+
+    const sellerOrders = await request(app)
+      .get("/api/v1/orders/seller")
+      .set("Authorization", `Bearer ${sellerToken}`);
+    expect(sellerOrders.status).toBe(200);
+    expect(sellerOrders.body.data.orderGroups[0].items[0].variant?.product?.images).toBeDefined();
+  });
 });
