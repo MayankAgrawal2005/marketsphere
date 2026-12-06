@@ -1,15 +1,17 @@
 "use client";
 
-import React from "react";
+import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Package } from "lucide-react";
+import { Package, Search, ArrowRight, Store } from "lucide-react";
 import { formatINR, formatISTDateTime } from "@marketsphere/shared";
 import { apiPaginated } from "@/lib/api";
 import { PortalShell, ACCOUNT_NAV } from "@/components/ui/PortalShell";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Button } from "@/components/ui/Button";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { PageTransition } from "@/components/ui/Motion";
 
 interface OrderSummary {
   id: string;
@@ -26,62 +28,161 @@ interface OrderSummary {
 }
 
 export default function CustomerOrdersPage() {
+  const [search, setSearch] = useState("");
+  const [statusFilter, setStatusFilter] = useState("");
+
   const { data, isLoading } = useQuery({
     queryKey: ["orders", "my"],
-    queryFn: () => apiPaginated<OrderSummary>("/orders/my?limit=20"),
+    queryFn: () => apiPaginated<OrderSummary>("/orders/my?limit=50"),
   });
 
-  const orders = data?.items ?? [];
+  const orders = useMemo(() => {
+    const all = data?.items ?? [];
+    return all.filter((o) => {
+      if (statusFilter && o.status !== statusFilter) return false;
+      if (search.trim()) {
+        const q = search.toLowerCase();
+        const matchOrder = o.orderNumber.toLowerCase().includes(q);
+        const matchProduct = o.sellerGroups.some((g) =>
+          g.items.some((i) => i.productNameSnapshot.toLowerCase().includes(q))
+        );
+        return matchOrder || matchProduct;
+      }
+      return true;
+    });
+  }, [data, search, statusFilter]);
 
   return (
-    <PortalShell title="My Account" subtitle="Track orders, returns, and support requests" navItems={ACCOUNT_NAV}>
-      <div className="space-y-4">
-        <h2 className="text-lg font-bold text-slate-900">Order History</h2>
+    <PortalShell
+      title="My Account"
+      subtitle="Track orders, returns, and support requests"
+      navItems={ACCOUNT_NAV}
+    >
+      <PageTransition className="space-y-5">
+        <div className="ms-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="relative flex-1">
+            <Search className="h-4 w-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+            <input
+              type="search"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search by order number or product..."
+              className="w-full h-10 pl-10 pr-3.5 rounded-[10px] border border-[#E2E8F0] bg-[#F8FAFC] text-[14.5px] text-[#101828] focus:bg-white focus:outline-none focus:ring-2 focus:ring-[#5B45F5]/25 focus:border-[#5B45F5]"
+            />
+          </div>
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value)}
+            aria-label="Filter orders by status"
+            className="h-10 rounded-[10px] border border-[#E2E8F0] bg-white px-3.5 text-[14px] text-[#101828]"
+          >
+            <option value="">All Statuses</option>
+            <option value="PENDING_PAYMENT">Payment pending</option>
+            <option value="CONFIRMED">Confirmed</option>
+            <option value="PROCESSING">Processing</option>
+            <option value="SHIPPED">Shipped</option>
+            <option value="DELIVERED">Delivered</option>
+            <option value="CANCELLED">Cancelled</option>
+          </select>
+        </div>
+
         {isLoading ? (
-          <p className="text-sm text-slate-500">Loading orders...</p>
+          <div className="space-y-4">
+            <Skeleton className="h-32 w-full rounded-[16px]" />
+            <Skeleton className="h-32 w-full rounded-[16px]" />
+          </div>
         ) : orders.length === 0 ? (
           <EmptyState
             icon={Package}
-            title="No orders yet"
-            description="When you place an order on MarketSphere, you can track its fulfillment and delivery here."
+            title={search || statusFilter ? "No matching orders" : "No orders yet"}
+            description={
+              search || statusFilter
+                ? "Try clearing your search or status filter."
+                : "When you place an order on MarketSphere, you can track its fulfillment and delivery here."
+            }
             action={
-              <Link href="/products">
-                <Button>Start Shopping</Button>
-              </Link>
+              search || statusFilter ? (
+                <Button
+                  variant="outline"
+                  onClick={() => {
+                    setSearch("");
+                    setStatusFilter("");
+                  }}
+                >
+                  Clear Filters
+                </Button>
+              ) : (
+                <Link href="/products">
+                  <Button>Start Shopping</Button>
+                </Link>
+              )
             }
           />
         ) : (
           <div className="space-y-4">
-            {orders.map((order) => (
-              <Link
-                key={order.id}
-                href={`/account/orders/${order.id}`}
-                className="block rounded-2xl bg-white p-5 border border-slate-200 hover:border-indigo-300 transition-colors"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
-                  <div>
-                    <p className="font-bold text-slate-900">{order.orderNumber}</p>
-                    <p className="text-xs text-slate-500">{formatISTDateTime(order.createdAt)}</p>
+            {orders.map((order) => {
+              const totalItems = order.sellerGroups.reduce(
+                (acc, g) => acc + g.items.reduce((s, i) => s + i.quantity, 0),
+                0
+              );
+              return (
+                <div
+                  key={order.id}
+                  className="ms-card p-5 hover:border-indigo-200 transition-all space-y-4"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3.5 border-b border-[#E2E8F0]">
+                    <div>
+                      <div className="flex items-center gap-2.5">
+                        <p className="font-heading text-[17px] font-bold text-[#101828] ms-num">
+                          {order.orderNumber}
+                        </p>
+                        <span className="text-[13px] text-[#64748B] ms-num">
+                          · {totalItems} {totalItems === 1 ? "item" : "items"}
+                        </span>
+                      </div>
+                      <p className="text-[13px] text-[#64748B] mt-0.5 ms-num">
+                        Placed {formatISTDateTime(order.createdAt)}
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge status={order.paymentStatus}>{order.paymentStatus}</Badge>
+                      <Badge status={order.status}>{order.status}</Badge>
+                      <span className="font-heading text-[18px] font-bold text-[#101828] ml-2 ms-num">
+                        {formatINR(order.totalPaise)}
+                      </span>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Badge status={order.paymentStatus}>{order.paymentStatus.replaceAll("_", " ")}</Badge>
-                    <Badge status={order.status}>{order.status.replaceAll("_", " ")}</Badge>
-                    <span className="font-bold text-slate-900 ml-2">{formatINR(order.totalPaise)}</span>
+
+                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+                    <div className="text-[14.5px] text-[#344054] space-y-1.5">
+                      {order.sellerGroups.map((g) => (
+                        <p key={g.id} className="flex items-start gap-2">
+                          <Store className="h-4 w-4 text-[#64748B] shrink-0 mt-0.5" />
+                          <span>
+                            <span className="font-semibold text-[#101828]">
+                              {g.seller.storeName}:
+                            </span>{" "}
+                            {g.items
+                              .map((i) => `${i.productNameSnapshot} × ${i.quantity}`)
+                              .join(", ")}
+                          </span>
+                        </p>
+                      ))}
+                    </div>
+
+                    <Link href={`/account/orders/${order.id}`} className="shrink-0">
+                      <Button variant="outline" size="sm">
+                        View Details
+                        <ArrowRight className="h-3.5 w-3.5" />
+                      </Button>
+                    </Link>
                   </div>
                 </div>
-                <div className="pt-3 text-sm text-slate-600 space-y-1">
-                  {order.sellerGroups.map((g) => (
-                    <p key={g.id}>
-                      <span className="font-medium text-slate-800">{g.seller.storeName}:</span>{" "}
-                      {g.items.map((i) => `${i.productNameSnapshot} × ${i.quantity}`).join(", ")}
-                    </p>
-                  ))}
-                </div>
-              </Link>
-            ))}
+              );
+            })}
           </div>
         )}
-      </div>
+      </PageTransition>
     </PortalShell>
   );
 }

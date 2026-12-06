@@ -4,13 +4,15 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { ShieldCheck, MapPin, Tag, CreditCard } from "lucide-react";
+import { ShieldCheck, MapPin, Tag, CreditCard, CheckCircle2 } from "lucide-react";
 import { formatINR } from "@marketsphere/shared";
 import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { getRoleHomePath } from "@/components/ui/PortalShell";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { PageTransition } from "@/components/ui/Motion";
 import { useToast } from "@/components/ui/Toast";
 
 interface Address {
@@ -44,7 +46,6 @@ export default function CheckoutPage() {
     postalCode: "",
   });
 
-  // Payment step state
   const [pendingOrder, setPendingOrder] = useState<{
     id: string;
     orderNumber: string;
@@ -65,17 +66,28 @@ export default function CheckoutPage() {
     queryKey: ["cart", appliedCoupon],
     queryFn: () =>
       apiRequest<{
-        items: { id: string; productName: string; variantTitle: string; quantity: number; unitPricePaise: number }[];
-        pricing: { subtotalPaise: number; discountPaise: number; shippingPaise: number; totalPaise: number };
+        items: {
+          id: string;
+          productName: string;
+          variantTitle: string;
+          quantity: number;
+          unitPricePaise: number;
+        }[];
+        pricing: {
+          subtotalPaise: number;
+          discountPaise: number;
+          shippingPaise: number;
+          totalPaise: number;
+        };
         couponError: string | null;
       }>(`/cart${appliedCoupon ? `?coupon=${encodeURIComponent(appliedCoupon)}` : ""}`),
-    enabled: !!user,
+    enabled: !!user && user.role === "CUSTOMER",
   });
 
   const { data: addrData, refetch: refetchAddresses } = useQuery({
     queryKey: ["addresses"],
     queryFn: () => apiRequest<{ addresses: Address[] }>("/users/me/addresses"),
-    enabled: !!user,
+    enabled: !!user && user.role === "CUSTOMER",
   });
 
   useEffect(() => {
@@ -98,7 +110,8 @@ export default function CheckoutPage() {
       setShowNewAddress(false);
       toast("Delivery address saved.", "success");
     },
-    onError: (err) => toast(err instanceof Error ? err.message : "Could not save address.", "error"),
+    onError: (err) =>
+      toast(err instanceof Error ? err.message : "Could not save address.", "error"),
   });
 
   const placeOrderMutation = useMutation({
@@ -163,39 +176,52 @@ export default function CheckoutPage() {
       void queryClient.invalidateQueries({ queryKey: ["orders"] });
       if (outcome === "SUCCEEDED") {
         toast("Test payment confirmed! Your order is confirmed.", "success");
-        router.push(`/account/orders/${pendingOrder!.id}`);
       } else {
         toast(`Test payment marked ${outcome.toLowerCase()}.`, "info");
-        router.push(`/account/orders/${pendingOrder!.id}`);
       }
+      router.push(`/account/orders/${pendingOrder!.id}`);
     },
     onError: (err) => toast(err instanceof Error ? err.message : "Payment error.", "error"),
   });
 
-  if (authLoading) return <div className="p-10 text-center text-sm text-slate-500">Loading...</div>;
+  if (authLoading) {
+    return (
+      <div className="mx-auto max-w-5xl px-4 py-12 text-center text-[15px] text-[#64748B]">
+        Loading checkout...
+      </div>
+    );
+  }
 
   if (!user) {
     return (
-      <div className="mx-auto max-w-md px-4 py-16 text-center space-y-4">
-        <h1 className="text-2xl font-bold text-slate-900">Sign in to checkout</h1>
-        <p className="text-sm text-slate-600">Your cart items will be preserved when you sign in.</p>
-        <Link href="/login">
-          <Button size="lg">Sign in to Continue</Button>
-        </Link>
+      <div className="mx-auto max-w-md px-4 py-20 text-center">
+        <div className="ms-card p-8 space-y-4">
+          <h1 className="font-heading text-2xl font-bold text-[#101828]">Sign in to checkout</h1>
+          <p className="text-[15px] text-[#64748B]">
+            Your cart items will be preserved when you sign in.
+          </p>
+          <Link href="/login" className="inline-block pt-1">
+            <Button size="lg">Sign in to Continue</Button>
+          </Link>
+        </div>
       </div>
     );
   }
 
   if (user.role !== "CUSTOMER") {
     return (
-      <div className="mx-auto max-w-md px-4 py-16 text-center space-y-4">
-        <h1 className="text-xl font-bold text-slate-900">Customer Checkout Only</h1>
-        <p className="text-sm text-slate-600">
-          Operational and seller accounts cannot place customer orders.
-        </p>
-        <Link href={getRoleHomePath(user.role)}>
-          <Button>Return to Your Workspace</Button>
-        </Link>
+      <div className="mx-auto max-w-md px-4 py-20 text-center">
+        <div className="ms-card p-8 space-y-4">
+          <h1 className="font-heading text-xl font-bold text-[#101828]">
+            Customer Checkout Only
+          </h1>
+          <p className="text-[15px] text-[#64748B]">
+            Operational and seller accounts cannot place customer orders.
+          </p>
+          <Link href={getRoleHomePath(user.role)} className="inline-block pt-1">
+            <Button>Return to Your Workspace</Button>
+          </Link>
+        </div>
       </div>
     );
   }
@@ -223,7 +249,11 @@ export default function CheckoutPage() {
       return;
     }
 
-    const RazorpayCtor = (window as unknown as { Razorpay: new (opts: Record<string, unknown>) => { open: () => void } }).Razorpay;
+    const RazorpayCtor = (
+      window as unknown as {
+        Razorpay: new (opts: Record<string, unknown>) => { open: () => void };
+      }
+    ).Razorpay;
     const rzp = new RazorpayCtor({
       key: session.razorpayKeyId,
       amount: order.totalPaise,
@@ -267,27 +297,36 @@ export default function CheckoutPage() {
 
   if (pendingOrder && paymentSession) {
     return (
-      <div className="mx-auto max-w-lg px-4 py-12">
-        <div className="rounded-2xl bg-white p-8 border border-slate-200 shadow-xs space-y-5">
-          <div className="flex items-center gap-2 text-indigo-600">
-            <CreditCard className="h-5 w-5" />
-            <span className="text-xs font-semibold uppercase tracking-wider">Test Payment Sandbox</span>
+      <PageTransition className="mx-auto max-w-lg px-4 py-14">
+        <div className="ms-card-premium p-8 space-y-5">
+          <div className="inline-flex items-center gap-2 rounded-full bg-[#EEF0FF] px-3 py-1 text-[12px] font-semibold uppercase tracking-wider text-[#4338CA]">
+            <CreditCard className="h-4 w-4" />
+            Test Payment Sandbox
           </div>
-          <h1 className="text-xl font-bold text-slate-900">
-            Complete Test Payment for {pendingOrder.orderNumber}
+          <h1 className="font-heading text-2xl font-bold text-[#101828]">
+            Complete Payment for {pendingOrder.orderNumber}
           </h1>
-          <p className="text-sm text-slate-600">
-            Amount payable: <strong className="text-slate-900">{formatINR(pendingOrder.totalPaise)}</strong>
+          <p className="text-[15px] text-[#64748B]">
+            Amount payable:{" "}
+            <strong className="text-[#101828] font-bold ms-num">
+              {formatINR(pendingOrder.totalPaise)}
+            </strong>
           </p>
-          <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
+          <div className="rounded-[12px] bg-amber-50 border border-amber-200 p-3.5 text-[13.5px] text-amber-800">
             This is a sandbox test payment flow. No real money is charged.
           </div>
           {paymentSession.provider === "razorpay_test" ? (
-            <div className="flex flex-col gap-2.5 pt-2">
-              <Button size="lg" onClick={() => void openRazorpayCheckout(pendingOrder, paymentSession)}>
+            <div className="flex flex-col gap-3 pt-2">
+              <Button
+                size="lg"
+                onClick={() => void openRazorpayCheckout(pendingOrder, paymentSession)}
+              >
                 Open Razorpay Test Checkout
               </Button>
-              <Button variant="ghost" onClick={() => router.push(`/account/orders/${pendingOrder.id}`)}>
+              <Button
+                variant="outline"
+                onClick={() => router.push(`/account/orders/${pendingOrder.id}`)}
+              >
                 View Order Status
               </Button>
             </div>
@@ -317,7 +356,7 @@ export default function CheckoutPage() {
             </div>
           )}
         </div>
-      </div>
+      </PageTransition>
     );
   }
 
@@ -325,16 +364,22 @@ export default function CheckoutPage() {
   const addresses = addrData?.addresses ?? [];
 
   return (
-    <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      <h1 className="text-2xl font-bold text-slate-900">Checkout</h1>
+    <PageTransition className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      <PageHeader
+        title="Checkout"
+        subtitle="Confirm your delivery address, review items, and complete sandbox payment"
+      />
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2 space-y-6">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+        <div className="lg:col-span-8 space-y-6">
           {/* 1. Delivery Address */}
-          <div className="rounded-2xl bg-white p-6 border border-slate-200 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold text-slate-900 flex items-center gap-2">
-                <MapPin className="h-4 w-4 text-indigo-600" />
+          <div className="ms-card p-6 space-y-5">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="font-heading text-[19px] font-bold text-[#101828] flex items-center gap-2.5">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#EEF0FF] text-[13px] font-bold text-[#5B45F5] ms-num">
+                  1
+                </span>
+                <MapPin className="h-4 w-4 text-[#5B45F5]" />
                 Delivery Address
               </h2>
               <Button variant="outline" size="sm" onClick={() => setShowNewAddress((v) => !v)}>
@@ -343,7 +388,7 @@ export default function CheckoutPage() {
             </div>
 
             {showNewAddress && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-4 rounded-xl bg-slate-50 border border-slate-200">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 p-5 rounded-[14px] bg-[#F8FAFC] border border-[#E2E8F0]">
                 <Input
                   label="Full name"
                   value={newAddr.fullName}
@@ -376,7 +421,7 @@ export default function CheckoutPage() {
                   value={newAddr.postalCode}
                   onChange={(e) => setNewAddr({ ...newAddr, postalCode: e.target.value })}
                 />
-                <div className="sm:col-span-2">
+                <div className="sm:col-span-2 pt-1">
                   <Button
                     size="sm"
                     loading={addAddressMutation.isPending}
@@ -388,118 +433,141 @@ export default function CheckoutPage() {
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {addresses.map((addr) => (
-                <label
-                  key={addr.id}
-                  className={`rounded-xl border p-4 cursor-pointer transition-colors ${
-                    selectedAddressId === addr.id
-                      ? "border-indigo-600 bg-indigo-50/40"
-                      : "border-slate-200 hover:bg-slate-50"
-                  }`}
-                >
-                  <input
-                    type="radio"
-                    name="address"
-                    checked={selectedAddressId === addr.id}
-                    onChange={() => setSelectedAddressId(addr.id)}
-                    className="sr-only"
-                  />
-                  <p className="font-semibold text-sm text-slate-900">{addr.fullName}</p>
-                  <p className="text-xs text-slate-600 mt-1">
-                    {addr.line1}, {addr.city}, {addr.state} - {addr.postalCode}
-                  </p>
-                  <p className="text-xs text-slate-500 mt-1">Phone: {addr.phone}</p>
-                </label>
-              ))}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              {addresses.map((addr) => {
+                const selected = selectedAddressId === addr.id;
+                return (
+                  <label
+                    key={addr.id}
+                    className={`rounded-[14px] border p-4 cursor-pointer transition-all ${
+                      selected
+                        ? "border-[#5B45F5] bg-[#EEF0FF]/45 ring-2 ring-[#5B45F5]/15"
+                        : "border-[#E2E8F0] hover:border-slate-300 hover:bg-slate-50"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="address"
+                      checked={selected}
+                      onChange={() => setSelectedAddressId(addr.id)}
+                      className="sr-only"
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="font-heading font-semibold text-[15px] text-[#101828]">
+                        {addr.fullName}
+                      </p>
+                      {selected && <CheckCircle2 className="h-4 w-4 text-[#5B45F5] shrink-0" />}
+                    </div>
+                    <p className="text-[13.5px] text-[#344054] mt-1">
+                      {addr.line1}, {addr.city}, {addr.state} - {addr.postalCode}
+                    </p>
+                    <p className="text-[13px] text-[#64748B] mt-1 ms-num">Phone: {addr.phone}</p>
+                  </label>
+                );
+              })}
             </div>
           </div>
 
           {/* 2. Items Review */}
-          <div className="rounded-2xl bg-white p-6 border border-slate-200 space-y-3">
-            <h2 className="font-bold text-slate-900">Review Items ({items.length})</h2>
-            {items.map((item) => (
-              <div key={item.id} className="flex justify-between text-sm py-2 border-b border-slate-100 last:border-0">
-                <div>
-                  <p className="font-medium text-slate-900">{item.productName}</p>
-                  <p className="text-xs text-slate-500">
-                    {item.variantTitle} × {item.quantity}
-                  </p>
+          <div className="ms-card p-6 space-y-4">
+            <h2 className="font-heading text-[19px] font-bold text-[#101828] flex items-center gap-2.5">
+              <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#EEF0FF] text-[13px] font-bold text-[#5B45F5] ms-num">
+                2
+              </span>
+              Review Items ({items.length})
+            </h2>
+            <div className="divide-y divide-[#E2E8F0]">
+              {items.map((item) => (
+                <div key={item.id} className="flex justify-between items-center gap-4 py-3.5">
+                  <div>
+                    <p className="font-semibold text-[15px] text-[#101828]">{item.productName}</p>
+                    <p className="text-[13.5px] text-[#64748B] ms-num">
+                      {item.variantTitle} × {item.quantity}
+                    </p>
+                  </div>
+                  <span className="font-heading font-bold text-[15.5px] text-[#101828] ms-num">
+                    {formatINR(item.unitPricePaise * item.quantity)}
+                  </span>
                 </div>
-                <span className="font-semibold text-slate-900">
-                  {formatINR(item.unitPricePaise * item.quantity)}
-                </span>
-              </div>
-            ))}
+              ))}
+            </div>
           </div>
         </div>
 
         {/* 3. Coupon & Final Summary */}
-        <div className="rounded-2xl bg-white p-6 border border-slate-200 h-fit space-y-5">
-          <h2 className="text-lg font-bold text-slate-900">Payment Summary</h2>
+        <div className="lg:col-span-4 lg:sticky lg:top-24 ms-glass-card rounded-[20px] p-6 space-y-5">
+          <h2 className="font-heading text-[20px] font-bold text-[#101828]">Payment Summary</h2>
 
           <div className="flex gap-2">
             <div className="relative flex-1">
-              <Tag className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Tag className="h-4 w-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
                 value={couponInput}
                 onChange={(e) => setCouponInput(e.target.value.toUpperCase())}
                 placeholder="Coupon code"
-                className="w-full h-9 pl-9 pr-3 rounded-lg border border-slate-300 text-sm"
+                className="w-full h-10 pl-9 pr-3 rounded-[10px] border border-[#E2E8F0] bg-white text-[14px] text-[#101828]"
               />
             </div>
             <Button
               variant="outline"
-              size="sm"
+              size="md"
               onClick={() => setAppliedCoupon(couponInput.trim())}
             >
               Apply
             </Button>
           </div>
           {cartData?.couponError && (
-            <p className="text-xs text-rose-600">{cartData.couponError}</p>
+            <p className="text-[13px] font-medium text-[#DC2626]">{cartData.couponError}</p>
           )}
 
           {cartData?.pricing && (
-            <div className="space-y-2 text-sm border-t border-slate-100 pt-4">
-              <div className="flex justify-between text-slate-600">
+            <div className="space-y-3 text-[15px] border-t border-[#E2E8F0] pt-4 ms-num">
+              <div className="flex justify-between text-[#64748B]">
                 <span>Subtotal</span>
-                <span>{formatINR(cartData.pricing.subtotalPaise)}</span>
+                <span className="font-medium text-[#101828]">
+                  {formatINR(cartData.pricing.subtotalPaise)}
+                </span>
               </div>
               {cartData.pricing.discountPaise > 0 && (
-                <div className="flex justify-between text-emerald-700">
+                <div className="flex justify-between text-[#059669]">
                   <span>Discount ({appliedCoupon})</span>
-                  <span>-{formatINR(cartData.pricing.discountPaise)}</span>
+                  <span className="font-medium">-{formatINR(cartData.pricing.discountPaise)}</span>
                 </div>
               )}
-              <div className="flex justify-between text-slate-600">
+              <div className="flex justify-between text-[#64748B]">
                 <span>Shipping</span>
-                <span>
+                <span className="font-medium text-[#101828]">
                   {cartData.pricing.shippingPaise === 0
                     ? "Free"
                     : formatINR(cartData.pricing.shippingPaise)}
                 </span>
               </div>
-              <div className="flex justify-between font-bold text-base text-slate-900 pt-2 border-t border-slate-200">
-                <span>Payable Total</span>
-                <span>{formatINR(cartData.pricing.totalPaise)}</span>
+              <div className="flex justify-between items-baseline pt-3 border-t border-[#E2E8F0]">
+                <span className="font-heading font-bold text-[16px] text-[#101828]">
+                  Payable Total
+                </span>
+                <span className="font-heading font-extrabold text-[22px] text-[#101828]">
+                  {formatINR(cartData.pricing.totalPaise)}
+                </span>
               </div>
             </div>
           )}
 
           <Button
             size="lg"
-            className="w-full"
-            disabled={!selectedAddressId || items.length === 0}
+            className="w-full whitespace-nowrap"
+            disabled={!selectedAddressId || items.length === 0 || placeOrderMutation.isPending}
             loading={placeOrderMutation.isPending}
             onClick={() => placeOrderMutation.mutate()}
           >
-            <ShieldCheck className="h-4 w-4" />
-            Confirm & Proceed to Payment
+            {!placeOrderMutation.isPending && <ShieldCheck className="h-4 w-4 shrink-0" />}
+            {placeOrderMutation.isPending
+              ? "Preparing your payment..."
+              : "Confirm & Proceed to Payment"}
           </Button>
         </div>
       </div>
-    </div>
+    </PageTransition>
   );
 }

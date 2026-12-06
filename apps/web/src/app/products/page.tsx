@@ -3,13 +3,15 @@
 import React, { Suspense, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
-import { Search, SlidersHorizontal } from "lucide-react";
+import { Search, SlidersHorizontal, RotateCcw } from "lucide-react";
 import { apiPaginated, apiRequest } from "@/lib/api";
 import { ProductCard, type ProductSummary } from "@/components/ui/ProductCard";
 import { ProductGridSkeleton } from "@/components/ui/Skeleton";
 import { Pagination } from "@/components/ui/Pagination";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { Button } from "@/components/ui/Button";
+import { PageHeader } from "@/components/ui/PageHeader";
+import { PageTransition, StaggerGrid, StaggerItem } from "@/components/ui/Motion";
 
 function ProductsCatalogContent() {
   const searchParams = useSearchParams();
@@ -21,6 +23,8 @@ function ProductsCatalogContent() {
   const seller = searchParams.get("seller") ?? "";
   const sort = searchParams.get("sort") ?? "popular";
   const inStock = searchParams.get("inStock") === "true";
+
+  const hasActiveFilters = Boolean(searchParams.get("search") || category || seller || inStock || sort !== "popular");
 
   const updateParams = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(searchParams.toString());
@@ -34,7 +38,8 @@ function ProductsCatalogContent() {
 
   const { data: catData } = useQuery({
     queryKey: ["categories"],
-    queryFn: () => apiRequest<{ categories: { id: string; name: string; slug: string }[] }>("/categories"),
+    queryFn: () =>
+      apiRequest<{ categories: { id: string; name: string; slug: string }[] }>("/categories"),
   });
 
   const queryString = new URLSearchParams({
@@ -53,40 +58,41 @@ function ProductsCatalogContent() {
   });
 
   return (
-    <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 space-y-6">
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h1 className="text-2xl font-bold text-slate-900">Marketplace Catalog</h1>
-          <p className="text-sm text-slate-600">
-            {data ? `${data.total} products found` : "Browse verified listings"}
-          </p>
-        </div>
-
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            updateParams({ search: searchInput.trim() || null });
-          }}
-          className="flex gap-2 w-full md:w-auto"
-        >
-          <div className="relative flex-1 md:w-72">
-            <Search className="h-4 w-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="search"
-              value={searchInput}
-              onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Search products..."
-              className="w-full h-10 pl-9 pr-3 rounded-lg border border-slate-300 bg-white text-sm"
-            />
-          </div>
-          <Button type="submit">Search</Button>
-        </form>
-      </div>
+    <PageTransition className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 space-y-6">
+      <PageHeader
+        title="Marketplace Catalog"
+        subtitle={
+          data
+            ? `${data.total.toLocaleString("en-IN")} verified products available`
+            : "Browse curated listings from verified Indian sellers"
+        }
+        actions={
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              updateParams({ search: searchInput.trim() || null });
+            }}
+            className="flex gap-2 w-full sm:w-auto"
+          >
+            <div className="relative flex-1 sm:w-72">
+              <Search className="h-4 w-4 text-[#64748B] absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="search"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                placeholder="Search products, brands..."
+                className="w-full h-10 pl-10 pr-3.5 rounded-[10px] border border-[#E2E8F0] bg-white text-[14.5px] text-[#101828] focus:outline-none focus:ring-2 focus:ring-[#5B45F5]/25 focus:border-[#5B45F5]"
+              />
+            </div>
+            <Button type="submit">Search</Button>
+          </form>
+        }
+      />
 
       {/* Filters bar */}
-      <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-white p-4 border border-slate-200">
-        <span className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
-          <SlidersHorizontal className="h-3.5 w-3.5" />
+      <div className="ms-card p-4 flex flex-wrap items-center gap-3">
+        <span className="inline-flex items-center gap-1.5 text-[12px] font-semibold uppercase tracking-wider text-[#64748B] pr-1">
+          <SlidersHorizontal className="h-3.5 w-3.5 text-[#5B45F5]" />
           Filters
         </span>
 
@@ -94,7 +100,7 @@ function ProductsCatalogContent() {
           value={category}
           onChange={(e) => updateParams({ category: e.target.value || null })}
           aria-label="Filter by category"
-          className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+          className="h-10 rounded-[10px] border border-[#E2E8F0] bg-white px-3.5 text-[14px] text-[#101828] focus:outline-none focus:ring-2 focus:ring-[#5B45F5]/25 focus:border-[#5B45F5]"
         >
           <option value="">All Categories</option>
           {(catData?.categories ?? []).map((c) => (
@@ -108,7 +114,7 @@ function ProductsCatalogContent() {
           value={sort}
           onChange={(e) => updateParams({ sort: e.target.value })}
           aria-label="Sort products"
-          className="h-9 rounded-lg border border-slate-300 bg-white px-3 text-sm"
+          className="h-10 rounded-[10px] border border-[#E2E8F0] bg-white px-3.5 text-[14px] text-[#101828] focus:outline-none focus:ring-2 focus:ring-[#5B45F5]/25 focus:border-[#5B45F5]"
         >
           <option value="popular">Most Popular</option>
           <option value="newest">Newest</option>
@@ -117,15 +123,30 @@ function ProductsCatalogContent() {
           <option value="rating">Highest Rated</option>
         </select>
 
-        <label className="inline-flex items-center gap-2 text-sm text-slate-700 cursor-pointer ml-auto">
+        <label className="inline-flex items-center gap-2 text-[14px] font-medium text-[#344054] cursor-pointer px-2">
           <input
             type="checkbox"
             checked={inStock}
             onChange={(e) => updateParams({ inStock: e.target.checked ? "true" : null })}
-            className="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500"
+            className="h-4 w-4 rounded border-slate-300 text-[#5B45F5] focus:ring-[#5B45F5]"
           />
           In stock only
         </label>
+
+        {hasActiveFilters && (
+          <Button
+            variant="ghost"
+            size="sm"
+            className="ml-auto"
+            onClick={() => {
+              setSearchInput("");
+              router.push("/products");
+            }}
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+            Reset filters
+          </Button>
+        )}
       </div>
 
       {isLoading ? (
@@ -142,18 +163,26 @@ function ProductsCatalogContent() {
           title="No matching products"
           description="Try clearing some filters or searching for another term."
           action={
-            <Button variant="outline" onClick={() => router.push("/products")}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setSearchInput("");
+                router.push("/products");
+              }}
+            >
               Reset Filters
             </Button>
           }
         />
       ) : (
         <>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <StaggerGrid className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
             {data!.items.map((product) => (
-              <ProductCard key={product.id} product={product} />
+              <StaggerItem key={product.id}>
+                <ProductCard product={product} />
+              </StaggerItem>
             ))}
-          </div>
+          </StaggerGrid>
           <Pagination
             page={data!.page}
             totalPages={data!.totalPages}
@@ -161,13 +190,19 @@ function ProductsCatalogContent() {
           />
         </>
       )}
-    </div>
+    </PageTransition>
   );
 }
 
 export default function ProductsPage() {
   return (
-    <Suspense fallback={<div className="mx-auto max-w-7xl p-8"><ProductGridSkeleton count={8} /></div>}>
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8">
+          <ProductGridSkeleton count={8} />
+        </div>
+      }
+    >
       <ProductsCatalogContent />
     </Suspense>
   );
