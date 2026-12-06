@@ -120,3 +120,116 @@ export function buildTestEmailTemplate(providerName: string): Omit<EmailMessage,
   const text = `MarketSphere controlled test email delivered via ${providerName} at ${now} (IST).`;
   return { subject, html, text };
 }
+
+export function buildWelcomeTemplate(fullName: string): Omit<EmailMessage, "to"> {
+  const subject = "Welcome to MarketSphere";
+  const html = wrapLayout(
+    subject,
+    `<h2 style="margin:0 0 12px;font-size:20px;">Welcome, ${escapeHtml(fullName)}!</h2>
+     <p style="font-size:14px;line-height:1.6;color:#334155;">Your MarketSphere account is ready. Explore curated products from verified Indian sellers.</p>`
+  );
+  return { subject, html, text: `Welcome to MarketSphere, ${fullName}!` };
+}
+
+export function buildSellerAppliedTemplate(storeName: string): Omit<EmailMessage, "to"> {
+  const subject = `Seller Application Received — ${storeName}`;
+  const html = wrapLayout(
+    subject,
+    `<h2 style="margin:0 0 12px;font-size:20px;">Application Received</h2>
+     <p style="font-size:14px;line-height:1.6;color:#334155;">Thank you for applying with <strong>${escapeHtml(
+       storeName
+     )}</strong>. Our marketplace team will review your application shortly.</p>`
+  );
+  return { subject, html, text: `Your MarketSphere seller application for ${storeName} has been received.` };
+}
+
+export function buildPaymentFailedTemplate(params: {
+  customerName: string;
+  orderNumber: string;
+  totalPaise: number;
+}): Omit<EmailMessage, "to"> {
+  const amt = formatINR(params.totalPaise);
+  const subject = `Payment Not Completed — Order ${params.orderNumber}`;
+  const html = wrapLayout(
+    subject,
+    `<h2 style="margin:0 0 12px;font-size:20px;">Payment Attention Needed</h2>
+     <p style="font-size:14px;line-height:1.6;color:#334155;">Hi ${escapeHtml(
+       params.customerName
+     )}, your test payment of <strong>${escapeHtml(amt)}</strong> for order <strong>${escapeHtml(
+       params.orderNumber
+     )}</strong> was not completed.</p>`
+  );
+  return { subject, html, text: `Your test payment (${amt}) for order ${params.orderNumber} was not completed.` };
+}
+
+export function buildShipmentDispatchedTemplate(params: {
+  customerName: string;
+  orderNumber: string;
+  trackingNumber: string;
+  carrier: string;
+  providerMode: string;
+}): Omit<EmailMessage, "to"> {
+  const subject = `Shipment Dispatched — Order ${params.orderNumber}`;
+  const testNote =
+    params.providerMode !== "production"
+      ? `<p style="font-size:12px;color:#64748b;">Note: This is a sandbox/test shipment (${escapeHtml(
+          params.providerMode
+        )}).</p>`
+      : "";
+  const html = wrapLayout(
+    subject,
+    `<h2 style="margin:0 0 12px;font-size:20px;">Your Order Is On The Way</h2>
+     <p style="font-size:14px;line-height:1.6;color:#334155;">Hi ${escapeHtml(
+       params.customerName
+     )}, order <strong>${escapeHtml(params.orderNumber)}</strong> has been dispatched via <strong>${escapeHtml(
+       params.carrier
+     )}</strong>.</p>
+     <p style="font-size:14px;color:#0f172a;">Tracking ID: <strong>${escapeHtml(
+       params.trackingNumber
+     )}</strong></p>
+     ${testNote}`
+  );
+  return {
+    subject,
+    html,
+    text: `Order ${params.orderNumber} dispatched via ${params.carrier}. Tracking ID: ${params.trackingNumber} (${params.providerMode}).`,
+  };
+}
+
+export function buildOrderDeliveredTemplate(params: {
+  customerName: string;
+  orderNumber: string;
+}): Omit<EmailMessage, "to"> {
+  const subject = `Order Delivered — ${params.orderNumber}`;
+  const html = wrapLayout(
+    subject,
+    `<h2 style="margin:0 0 12px;font-size:20px;">Order Delivered</h2>
+     <p style="font-size:14px;line-height:1.6;color:#334155;">Hi ${escapeHtml(
+       params.customerName
+     )}, your order <strong>${escapeHtml(
+       params.orderNumber
+     )}</strong> has been delivered. You can review your items or request a return within 7 days from your account.</p>`
+  );
+  return { subject, html, text: `Your MarketSphere order ${params.orderNumber} has been delivered.` };
+}
+
+export function buildRefundConfirmedTemplate(params: {
+  customerName: string;
+  orderNumber: string;
+  amountPaise: number;
+  reason: string;
+}): Omit<EmailMessage, "to"> {
+  const amt = formatINR(params.amountPaise);
+  const subject = `Test Refund Processed — Order ${params.orderNumber}`;
+  const html = wrapLayout(
+    subject,
+    `<h2 style="margin:0 0 12px;font-size:20px;">Refund Processed (Test Mode)</h2>
+     <p style="font-size:14px;line-height:1.6;color:#334155;">Hi ${escapeHtml(
+       params.customerName
+     )}, a test refund of <strong>${escapeHtml(amt)}</strong> for order <strong>${escapeHtml(
+       params.orderNumber
+     )}</strong> has been processed.</p>
+     <p style="font-size:13px;color:#475569;">Reason: ${escapeHtml(params.reason)}</p>`
+  );
+  return { subject, html, text: `Test refund of ${amt} for order ${params.orderNumber} processed.` };
+}

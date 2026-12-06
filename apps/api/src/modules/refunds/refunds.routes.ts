@@ -9,6 +9,7 @@ import { validateBody } from "../../middleware/validate.js";
 import { sendSuccess } from "../../lib/response.js";
 import { BadRequestError, ConflictError, NotFoundError } from "../../lib/errors.js";
 import { recordAuditLog } from "../../lib/audit.js";
+import { enqueueOutboxEvent } from "../../lib/outbox.js";
 
 export const refundsRouter = Router();
 
@@ -39,6 +40,7 @@ refundsRouter.post(
       const order = await prisma.order.findUnique({
         where: { id: req.body.orderId },
         include: {
+          customer: { select: { email: true, fullName: true } },
           paymentAttempts: { where: { status: "SUCCEEDED" }, orderBy: { createdAt: "desc" } },
           refunds: { where: { status: "SUCCEEDED" } },
           sellerGroups: true,
@@ -62,6 +64,36 @@ refundsRouter.post(
       const env = getEnv();
       let providerRefundId = `sim_ref_${crypto.randomUUID()}`;
       if (
+        capturedAttempt.provider === "razorpay_test" &&
+        env.RAZORPAY_KEY_ID &&
+        env.RAZORPAY_KEY_SECRET &&
+        capturedAttempt.providerPaymentId
+      ) {
+        const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString("base64");
+        const rzpRefRes = await fetch(
+          `https://api.razorpay.com/v1/payments/${capturedAttempt.providerPaymentId}/refund`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Basic ${auth}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              amount: req.body.amountPaise,
+              notes: { idempotencyKey: req.body.idempotencyKey, app: "marketsphere" },
+            }),
+            signal: AbortSignal.timeout(10_000),
+          }
+        );
+        const rzpRefJson = (await rzpRefRes.json().catch(() => null)) as { id?: string; error?: { description?: string } } | null;
+        if (!rzpRefRes.ok || !rzpRefJson?.id) {
+          throw new BadRequestError(
+            rzpRefJson?.error?.description ?? "Razorpay test refund failed.",
+            "RAZORPAY_REFUND_FAILED"
+          );
+        }
+        providerRefundId = rzpRefJson.id;
+      } else if (
         capturedAttempt.provider === "stripe_sandbox" &&
         env.STRIPE_SECRET_KEY &&
         capturedAttempt.providerPaymentId
@@ -134,6 +166,20 @@ refundsRouter.post(
             entityId: created.id,
             metadata: { orderId: order.id, amountPaise: req.body.amountPaise },
             requestId: req.requestId,
+          },
+          tx
+        );
+
+        await enqueueOutboxEvent(
+          "EMAIL_REFUND_CONFIRMED",
+          "RefundRecord",
+          created.id,
+          {
+            email: order.customer.email,
+            customerName: order.customer.fullName,
+            orderNumber: order.orderNumber,
+            amountPaise: req.body.amountPaise,
+            reason: req.body.reason,
           },
           tx
         );

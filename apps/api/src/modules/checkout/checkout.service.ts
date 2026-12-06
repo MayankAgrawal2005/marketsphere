@@ -6,7 +6,7 @@ import { recordAuditLog } from "../../lib/audit.js";
 import { invalidateCachePrefix } from "../../lib/redis.js";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../../lib/errors.js";
 import { reserveStockForOrder } from "../inventory/inventory.service.js";
-import { pricingEngine } from "../promotions/pricing.engine.js";
+import { calculatePricingAuthoritative } from "../promotions/pricing.engine.js";
 
 export interface CheckoutInput {
   userId: string;
@@ -109,7 +109,7 @@ export async function createCheckoutOrder(input: CheckoutInput) {
       }
     }
 
-    const pricing = pricingEngine.calculate(
+    const pricing = await calculatePricingAuthoritative(
       cart.items.map((item) => ({
         variantId: item.variantId,
         productId: item.variant.productId,

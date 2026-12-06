@@ -82,6 +82,13 @@ export async function registerCustomer(
     select: { id: true, email: true, fullName: true, role: true, isActive: true },
   });
 
+  await enqueueOutboxEvent(
+    "EMAIL_CUSTOMER_WELCOME",
+    "User",
+    user.id,
+    { email: user.email, fullName: user.fullName }
+  );
+
   await recordAuditLog({
     actorId: user.id,
     actorRole: user.role,
@@ -153,6 +160,14 @@ export async function registerSeller(
         status: "PENDING",
       },
     });
+
+    await enqueueOutboxEvent(
+      "EMAIL_SELLER_APPLIED",
+      "Seller",
+      seller.id,
+      { email: input.email, storeName: input.storeName },
+      tx
+    );
 
     await recordAuditLog(
       {

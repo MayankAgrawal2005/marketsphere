@@ -6,6 +6,7 @@ import {
   type PricingPromotionInput,
 } from "@marketsphere/shared";
 import { BadRequestError } from "../../lib/errors.js";
+import { callPythonEngine } from "../../lib/pythonClient.js";
 
 export interface IPricingEngine {
   calculate(
@@ -104,3 +105,28 @@ export class TypeScriptPricingEngine implements IPricingEngine {
 }
 
 export const pricingEngine: IPricingEngine = new TypeScriptPricingEngine();
+
+/**
+ * Authoritative Phase 2 pricing calculation: delegates to Python commerce engine
+ * over authenticated internal HTTP, with deterministic TypeScript fallback if unavailable.
+ */
+export async function calculatePricingAuthoritative(
+  lines: PricingLineInput[],
+  promotion: PricingPromotionInput | null
+): Promise<PricingCalculationResult> {
+  if (lines.length === 0) {
+    return pricingEngine.calculate(lines, promotion);
+  }
+  try {
+    return await callPythonEngine<PricingCalculationResult>("/v1/pricing/calculate", {
+      lines,
+      promotion,
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    if (msg.includes("COUPON_INELIGIBLE")) {
+      throw new BadRequestError("This coupon is not eligible for the selected items.", "COUPON_INELIGIBLE");
+    }
+    return pricingEngine.calculate(lines, promotion);
+  }
+}

@@ -188,6 +188,153 @@ paymentsRouter.post("/webhooks/stripe", async (req, res, next) => {
   }
 });
 
+// Razorpay Test Mode: Verify checkout callback signature + fetch authoritative payment from Razorpay API
+paymentsRouter.post(
+  "/razorpay/verify",
+  requireAuth,
+  validateBody(
+    z.object({
+      orderId: z.string().min(1),
+      razorpayOrderId: z.string().min(1),
+      razorpayPaymentId: z.string().min(1),
+      razorpaySignature: z.string().min(1),
+    })
+  ),
+  async (req, res, next) => {
+    try {
+      const env = getEnv();
+      if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+        throw new BadRequestError("Razorpay test credentials are not configured.");
+      }
+
+      const order = await prisma.order.findUnique({ where: { id: req.body.orderId } });
+      if (!order) throw new NotFoundError("Order not found.");
+      if (order.customerId !== req.user!.id && req.user!.role !== "MARKETPLACE_ADMIN") {
+        throw new ForbiddenError();
+      }
+
+      const expectedSig = crypto
+        .createHmac("sha256", env.RAZORPAY_KEY_SECRET)
+        .update(`${req.body.razorpayOrderId}|${req.body.razorpayPaymentId}`)
+        .digest("hex");
+
+      if (
+        req.body.razorpaySignature.length !== expectedSig.length ||
+        !crypto.timingSafeEqual(Buffer.from(req.body.razorpaySignature), Buffer.from(expectedSig))
+      ) {
+        throw new UnauthorizedError("Invalid Razorpay payment signature.", "INVALID_PAYMENT_SIGNATURE");
+      }
+
+      // Authoritative server-side verification against Razorpay API
+      const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString("base64");
+      const rzpRes = await fetch(`https://api.razorpay.com/v1/payments/${req.body.razorpayPaymentId}`, {
+        headers: { Authorization: `Basic ${auth}` },
+        signal: AbortSignal.timeout(10_000),
+      });
+      const rzpPayment = (await rzpRes.json().catch(() => null)) as {
+        id?: string;
+        order_id?: string;
+        amount?: number;
+        currency?: string;
+        status?: string;
+      } | null;
+
+      if (!rzpRes.ok || !rzpPayment) {
+        throw new BadRequestError("Your payment is being verified. Please check order status shortly.");
+      }
+
+      if (
+        rzpPayment.order_id !== req.body.razorpayOrderId ||
+        rzpPayment.amount !== order.totalPaise ||
+        (rzpPayment.currency ?? "").toUpperCase() !== order.currency ||
+        rzpPayment.status !== "captured"
+      ) {
+        throw new BadRequestError("Payment could not be verified as captured.", "PAYMENT_NOT_CAPTURED");
+      }
+
+      const result = await processVerifiedPaymentWebhook({
+        provider: "razorpay_test",
+        providerEventId: `rzp_cb_${req.body.razorpayPaymentId}`,
+        eventType: "payment.succeeded",
+        orderId: order.id,
+        providerSessionId: req.body.razorpayOrderId,
+        providerPaymentId: req.body.razorpayPaymentId,
+        amountPaise: rzpPayment.amount,
+        currency: rzpPayment.currency ?? "INR",
+        rawPayload: rzpPayment,
+      });
+
+      sendSuccess(req, res, { result });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Razorpay Test Mode: Separate MarketSphere webhook endpoint with raw-body HMAC verification
+paymentsRouter.post("/webhooks/razorpay", async (req, res, next) => {
+  try {
+    const env = getEnv();
+    if (!env.RAZORPAY_WEBHOOK_SECRET) {
+      throw new BadRequestError("Razorpay webhook secret is not configured.");
+    }
+    const sig = req.header("x-razorpay-signature");
+    if (!sig || !req.rawBody) {
+      throw new UnauthorizedError("Missing Razorpay webhook signature.", "INVALID_WEBHOOK_SIGNATURE");
+    }
+
+    const expected = crypto
+      .createHmac("sha256", env.RAZORPAY_WEBHOOK_SECRET)
+      .update(req.rawBody)
+      .digest("hex");
+
+    if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+      throw new UnauthorizedError("Invalid Razorpay webhook signature.", "INVALID_WEBHOOK_SIGNATURE");
+    }
+
+    const body = req.body as {
+      event?: string;
+      payload?: {
+        payment?: {
+          entity?: {
+            id?: string;
+            order_id?: string;
+            amount?: number;
+            currency?: string;
+            notes?: Record<string, string>;
+          };
+        };
+      };
+    };
+
+    const entity = body.payload?.payment?.entity;
+    // Ensure incoming event belongs to MarketSphere when sharing Razorpay credentials
+    if (!entity || entity.notes?.app !== "marketsphere" || !entity.notes?.orderId) {
+      sendSuccess(req, res, { ignored: true });
+      return;
+    }
+
+    const eventId = req.header("x-razorpay-event-id") ?? `rzp_wh_${entity.id}_${body.event}`;
+    if (body.event === "payment.captured" || body.event === "payment.failed") {
+      await processVerifiedPaymentWebhook({
+        provider: "razorpay_test",
+        providerEventId: eventId,
+        eventType: body.event === "payment.captured" ? "payment.succeeded" : "payment.failed",
+        orderId: entity.notes.orderId,
+        providerSessionId: entity.order_id,
+        providerPaymentId: entity.id,
+        amountPaise: entity.amount ?? 0,
+        currency: (entity.currency ?? "INR").toUpperCase(),
+        rawPayload: body,
+      });
+    }
+
+    sendSuccess(req, res, { received: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // Admin: List payment attempts
 paymentsRouter.get(
   "/admin/list",

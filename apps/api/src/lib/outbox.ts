@@ -5,9 +5,15 @@ import { logger } from "./logger.js";
 import { sendTransactionalEmail } from "../modules/notifications/email.service.js";
 import {
   buildOrderConfirmedTemplate,
+  buildOrderDeliveredTemplate,
   buildPasswordResetTemplate,
+  buildPaymentFailedTemplate,
+  buildRefundConfirmedTemplate,
   buildReturnStatusTemplate,
+  buildSellerAppliedTemplate,
   buildSellerStatusTemplate,
+  buildShipmentDispatchedTemplate,
+  buildWelcomeTemplate,
 } from "../modules/notifications/email.templates.js";
 
 export async function enqueueOutboxEvent(
@@ -102,6 +108,102 @@ async function dispatchOutboxEmail(ev: {
       outboxEventId: ev.id,
       to: payload.email,
       templateName: "RETURN_UPDATED",
+      ...tpl,
+    });
+    if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");
+    return;
+  }
+
+  if (ev.eventType === "EMAIL_CUSTOMER_WELCOME" && typeof payload.email === "string") {
+    const tpl = buildWelcomeTemplate(String(payload.fullName ?? "Customer"));
+    const res = await sendTransactionalEmail({
+      dedupeKey: `outbox:${ev.id}`,
+      outboxEventId: ev.id,
+      to: payload.email,
+      templateName: "CUSTOMER_WELCOME",
+      ...tpl,
+    });
+    if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");
+    return;
+  }
+
+  if (ev.eventType === "EMAIL_SELLER_APPLIED" && typeof payload.email === "string") {
+    const tpl = buildSellerAppliedTemplate(String(payload.storeName ?? "Your Store"));
+    const res = await sendTransactionalEmail({
+      dedupeKey: `outbox:${ev.id}`,
+      outboxEventId: ev.id,
+      to: payload.email,
+      templateName: "SELLER_APPLIED",
+      ...tpl,
+    });
+    if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");
+    return;
+  }
+
+  if (ev.eventType === "EMAIL_PAYMENT_FAILED" && typeof payload.email === "string") {
+    const tpl = buildPaymentFailedTemplate({
+      customerName: String(payload.customerName ?? "Customer"),
+      orderNumber: String(payload.orderNumber ?? ""),
+      totalPaise: Number(payload.totalPaise ?? 0),
+    });
+    const res = await sendTransactionalEmail({
+      dedupeKey: `outbox:${ev.id}`,
+      outboxEventId: ev.id,
+      to: payload.email,
+      templateName: "PAYMENT_FAILED",
+      ...tpl,
+    });
+    if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");
+    return;
+  }
+
+  if (ev.eventType === "EMAIL_SHIPMENT_DISPATCHED" && typeof payload.email === "string") {
+    const tpl = buildShipmentDispatchedTemplate({
+      customerName: String(payload.customerName ?? "Customer"),
+      orderNumber: String(payload.orderNumber ?? ""),
+      trackingNumber: String(payload.trackingNumber ?? ""),
+      carrier: String(payload.carrier ?? "MarketSphere"),
+      providerMode: String(payload.providerMode ?? "internal"),
+    });
+    const res = await sendTransactionalEmail({
+      dedupeKey: `outbox:${ev.id}`,
+      outboxEventId: ev.id,
+      to: payload.email,
+      templateName: "SHIPMENT_DISPATCHED",
+      ...tpl,
+    });
+    if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");
+    return;
+  }
+
+  if (ev.eventType === "EMAIL_ORDER_DELIVERED" && typeof payload.email === "string") {
+    const tpl = buildOrderDeliveredTemplate({
+      customerName: String(payload.customerName ?? "Customer"),
+      orderNumber: String(payload.orderNumber ?? ""),
+    });
+    const res = await sendTransactionalEmail({
+      dedupeKey: `outbox:${ev.id}`,
+      outboxEventId: ev.id,
+      to: payload.email,
+      templateName: "ORDER_DELIVERED",
+      ...tpl,
+    });
+    if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");
+    return;
+  }
+
+  if (ev.eventType === "EMAIL_REFUND_CONFIRMED" && typeof payload.email === "string") {
+    const tpl = buildRefundConfirmedTemplate({
+      customerName: String(payload.customerName ?? "Customer"),
+      orderNumber: String(payload.orderNumber ?? ""),
+      amountPaise: Number(payload.amountPaise ?? 0),
+      reason: String(payload.reason ?? "Approved return"),
+    });
+    const res = await sendTransactionalEmail({
+      dedupeKey: `outbox:${ev.id}`,
+      outboxEventId: ev.id,
+      to: payload.email,
+      templateName: "REFUND_CONFIRMED",
       ...tpl,
     });
     if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");

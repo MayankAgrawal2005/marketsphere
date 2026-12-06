@@ -13,9 +13,13 @@ import { logger } from "../../lib/logger.js";
 
 export interface PaymentSessionResult {
   attemptId: string;
-  provider: "stripe_sandbox" | "local_simulator";
+  provider: "stripe_sandbox" | "razorpay_test" | "local_simulator";
   providerSessionId: string;
   checkoutUrl: string | null;
+  razorpayKeyId?: string;
+  amountPaise?: number;
+  currency?: string;
+  orderNumber?: string;
   isSimulated: boolean;
 }
 
@@ -43,10 +47,73 @@ export async function createPaymentSession(
   if (existing) {
     return {
       attemptId: existing.id,
-      provider: existing.provider as "stripe_sandbox" | "local_simulator",
+      provider: existing.provider as PaymentSessionResult["provider"],
       providerSessionId: existing.providerSessionId ?? existing.id,
       checkoutUrl: (existing.metadata as { checkoutUrl?: string } | null)?.checkoutUrl ?? null,
+      razorpayKeyId:
+        existing.provider === "razorpay_test" ? env.RAZORPAY_KEY_ID : undefined,
+      amountPaise: existing.amountPaise,
+      currency: existing.currency,
+      orderNumber: order.orderNumber,
       isSimulated: existing.provider === "local_simulator",
+    };
+  }
+
+  if (env.PAYMENT_PROVIDER === "razorpay" || env.PAYMENT_PROVIDER === "razorpay_test") {
+    if (!env.RAZORPAY_KEY_ID || !env.RAZORPAY_KEY_SECRET) {
+      throw new BadRequestError("Razorpay test credentials are not configured.");
+    }
+    const auth = Buffer.from(`${env.RAZORPAY_KEY_ID}:${env.RAZORPAY_KEY_SECRET}`).toString("base64");
+    const rzpRes = await fetch("https://api.razorpay.com/v1/orders", {
+      method: "POST",
+      headers: {
+        Authorization: `Basic ${auth}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        amount: order.totalPaise,
+        currency: "INR",
+        receipt: order.orderNumber,
+        notes: {
+          app: "marketsphere",
+          orderId: order.id,
+          orderNumber: order.orderNumber,
+        },
+      }),
+      signal: AbortSignal.timeout(10_000),
+    });
+
+    const rzpJson = (await rzpRes.json().catch(() => null)) as { id?: string; error?: { description?: string } } | null;
+    if (!rzpRes.ok || !rzpJson?.id) {
+      throw new BadRequestError(
+        rzpJson?.error?.description ?? "Could not initialize Razorpay test payment order.",
+        "RAZORPAY_ORDER_FAILED"
+      );
+    }
+
+    const attempt = await prisma.paymentAttempt.create({
+      data: {
+        orderId: order.id,
+        provider: "razorpay_test",
+        providerSessionId: rzpJson.id,
+        amountPaise: order.totalPaise,
+        currency: "INR",
+        status: "REQUIRES_ACTION",
+        idempotencyKey: key,
+        metadata: { razorpayOrderId: rzpJson.id },
+      },
+    });
+
+    return {
+      attemptId: attempt.id,
+      provider: "razorpay_test",
+      providerSessionId: rzpJson.id,
+      checkoutUrl: null,
+      razorpayKeyId: env.RAZORPAY_KEY_ID,
+      amountPaise: order.totalPaise,
+      currency: "INR",
+      orderNumber: order.orderNumber,
+      isSimulated: false,
     };
   }
 
@@ -191,6 +258,18 @@ export async function processVerifiedPaymentWebhook(input: {
           data: { paymentStatus: input.eventType === "payment.failed" ? "FAILED" : "CANCELLED" },
         });
       }
+      await enqueueOutboxEvent(
+        "EMAIL_PAYMENT_FAILED",
+        "Order",
+        order.id,
+        {
+          email: order.customer.email,
+          customerName: order.customer.fullName,
+          orderNumber: order.orderNumber,
+          totalPaise: order.totalPaise,
+        },
+        tx
+      );
       return { deduplicated: false, status: "PAYMENT_NOT_SUCCEEDED" };
     }
 

@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/Button";
 import { Badge } from "@/components/ui/Badge";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { useToast } from "@/components/ui/Toast";
+import { ProductCard, type ProductSummary } from "@/components/ui/ProductCard";
 
 interface ProductDetail {
   id: string;
@@ -54,6 +55,15 @@ export default function ProductDetailPage() {
   });
 
   const product = data?.product;
+
+  const { data: similarData } = useQuery({
+    queryKey: ["recommendations", "similar", product?.id],
+    queryFn: () =>
+      apiRequest<{ items: ProductSummary[] }>(
+        `/recommendations?productId=${encodeURIComponent(product!.id)}&limit=4`
+      ),
+    enabled: !!product?.id,
+  });
   const [selectedVariantId, setSelectedVariantId] = useState<string>("");
   const [activeImageIdx, setActiveImageIdx] = useState(0);
   const [quantity, setQuantity] = useState(1);
@@ -321,6 +331,18 @@ export default function ProductDetailPage() {
           </div>
         )}
       </section>
+
+      {/* You May Also Like */}
+      {(similarData?.items.length ?? 0) > 0 && (
+        <section className="border-t border-slate-200 pt-10 space-y-5">
+          <h2 className="text-xl font-bold text-slate-900">You May Also Like</h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {similarData!.items.map((item) => (
+              <ProductCard key={item.id} product={item} />
+            ))}
+          </div>
+        </section>
+      )}
     </div>
   );
 }

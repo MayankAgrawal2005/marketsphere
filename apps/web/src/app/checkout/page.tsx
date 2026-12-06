@@ -53,6 +53,10 @@ export default function CheckoutPage() {
     provider: string;
     providerSessionId: string;
     checkoutUrl: string | null;
+    razorpayKeyId?: string;
+    amountPaise?: number;
+    currency?: string;
+    orderNumber?: string;
     isSimulated: boolean;
   } | null>(null);
 
@@ -114,6 +118,10 @@ export default function CheckoutPage() {
           provider: string;
           providerSessionId: string;
           checkoutUrl: string | null;
+          razorpayKeyId?: string;
+          amountPaise?: number;
+          currency?: string;
+          orderNumber?: string;
           isSimulated: boolean;
         };
       }>("/payments/sessions", {
@@ -131,6 +139,9 @@ export default function CheckoutPage() {
       }
       setPendingOrder(order);
       setPaymentSession(session);
+      if (session.provider === "razorpay_test" && session.razorpayKeyId) {
+        void openRazorpayCheckout(order, session);
+      }
     },
     onError: (err) => {
       toast(err instanceof Error ? err.message : "Could not complete checkout.", "error");
@@ -174,6 +185,71 @@ export default function CheckoutPage() {
     );
   }
 
+  const openRazorpayCheckout = async (
+    order: { id: string; orderNumber: string; totalPaise: number },
+    session: { providerSessionId: string; razorpayKeyId?: string }
+  ) => {
+    const loadScript = () =>
+      new Promise<boolean>((resolve) => {
+        if ((window as unknown as { Razorpay?: unknown }).Razorpay) {
+          resolve(true);
+          return;
+        }
+        const script = document.createElement("script");
+        script.src = "https://checkout.razorpay.com/v1/checkout.js";
+        script.onload = () => resolve(true);
+        script.onerror = () => resolve(false);
+        document.body.appendChild(script);
+      });
+
+    const loaded = await loadScript();
+    if (!loaded) {
+      toast("Could not load Razorpay Checkout. Please try again.", "error");
+      return;
+    }
+
+    const RazorpayCtor = (window as unknown as { Razorpay: new (opts: Record<string, unknown>) => { open: () => void } }).Razorpay;
+    const rzp = new RazorpayCtor({
+      key: session.razorpayKeyId,
+      amount: order.totalPaise,
+      currency: "INR",
+      name: "MarketSphere",
+      description: `Test Order ${order.orderNumber}`,
+      order_id: session.providerSessionId,
+      prefill: {
+        name: user?.fullName ?? "",
+        email: user?.email ?? "",
+      },
+      handler: async (response: {
+        razorpay_order_id: string;
+        razorpay_payment_id: string;
+        razorpay_signature: string;
+      }) => {
+        try {
+          await apiRequest("/payments/razorpay/verify", {
+            method: "POST",
+            body: JSON.stringify({
+              orderId: order.id,
+              razorpayOrderId: response.razorpay_order_id,
+              razorpayPaymentId: response.razorpay_payment_id,
+              razorpaySignature: response.razorpay_signature,
+            }),
+          });
+          void queryClient.invalidateQueries({ queryKey: ["orders"] });
+          toast("Test payment verified! Your order is confirmed.", "success");
+          router.push(`/account/orders/${order.id}`);
+        } catch (err) {
+          toast(
+            err instanceof Error ? err.message : "Your payment is being verified.",
+            "info"
+          );
+          router.push(`/account/orders/${order.id}`);
+        }
+      },
+    });
+    rzp.open();
+  };
+
   if (pendingOrder && paymentSession) {
     return (
       <div className="mx-auto max-w-lg px-4 py-12">
@@ -189,31 +265,42 @@ export default function CheckoutPage() {
             Amount payable: <strong className="text-slate-900">{formatINR(pendingOrder.totalPaise)}</strong>
           </p>
           <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-800">
-            This is a sandbox test payment flow. No real money or card details are processed.
+            This is a sandbox test payment flow. No real money is charged.
           </div>
-          <div className="flex flex-col gap-2.5 pt-2">
-            <Button
-              size="lg"
-              loading={completeSimulatedPaymentMutation.isPending}
-              onClick={() => completeSimulatedPaymentMutation.mutate("SUCCEEDED")}
-            >
-              Simulate Successful Test Payment
-            </Button>
-            <Button
-              variant="outline"
-              loading={completeSimulatedPaymentMutation.isPending}
-              onClick={() => completeSimulatedPaymentMutation.mutate("FAILED")}
-            >
-              Simulate Payment Failure
-            </Button>
-            <Button
-              variant="ghost"
-              loading={completeSimulatedPaymentMutation.isPending}
-              onClick={() => completeSimulatedPaymentMutation.mutate("CANCELLED")}
-            >
-              Cancel Payment
-            </Button>
-          </div>
+          {paymentSession.provider === "razorpay_test" ? (
+            <div className="flex flex-col gap-2.5 pt-2">
+              <Button size="lg" onClick={() => void openRazorpayCheckout(pendingOrder, paymentSession)}>
+                Open Razorpay Test Checkout
+              </Button>
+              <Button variant="ghost" onClick={() => router.push(`/account/orders/${pendingOrder.id}`)}>
+                View Order Status
+              </Button>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-2.5 pt-2">
+              <Button
+                size="lg"
+                loading={completeSimulatedPaymentMutation.isPending}
+                onClick={() => completeSimulatedPaymentMutation.mutate("SUCCEEDED")}
+              >
+                Simulate Successful Test Payment
+              </Button>
+              <Button
+                variant="outline"
+                loading={completeSimulatedPaymentMutation.isPending}
+                onClick={() => completeSimulatedPaymentMutation.mutate("FAILED")}
+              >
+                Simulate Payment Failure
+              </Button>
+              <Button
+                variant="ghost"
+                loading={completeSimulatedPaymentMutation.isPending}
+                onClick={() => completeSimulatedPaymentMutation.mutate("CANCELLED")}
+              >
+                Cancel Payment
+              </Button>
+            </div>
+          )}
         </div>
       </div>
     );

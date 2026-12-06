@@ -21,6 +21,7 @@ export const ACCOUNT_NAV: PortalNavItem[] = [
 export const SELLER_NAV: PortalNavItem[] = [
   { href: "/seller", label: "Overview" },
   { href: "/seller/products", label: "Products & SKUs" },
+  { href: "/seller/imports", label: "Bulk CSV Import" },
   { href: "/seller/orders", label: "Orders" },
   { href: "/seller/settlements", label: "Commissions & Settlements" },
 ];

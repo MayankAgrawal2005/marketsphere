@@ -6,7 +6,7 @@ import { optionalAuth } from "../../middleware/auth.js";
 import { validateBody } from "../../middleware/validate.js";
 import { sendSuccess } from "../../lib/response.js";
 import { BadRequestError, NotFoundError } from "../../lib/errors.js";
-import { pricingEngine } from "../promotions/pricing.engine.js";
+import { calculatePricingAuthoritative } from "../promotions/pricing.engine.js";
 import { validatePromotionForUser } from "../promotions/promotions.routes.js";
 
 export const cartRouter = Router();
@@ -105,7 +105,7 @@ async function buildCartResponse(cartId: string, userId?: string, couponCode?: s
 
   let pricing;
   try {
-    pricing = pricingEngine.calculate(
+    pricing = await calculatePricingAuthoritative(
       items.map((i) => ({
         variantId: i.variantId,
         productId: i.productId,
@@ -129,7 +129,7 @@ async function buildCartResponse(cartId: string, userId?: string, couponCode?: s
     );
   } catch (err) {
     couponError = err instanceof Error ? err.message : "Coupon not applicable.";
-    pricing = pricingEngine.calculate(
+    pricing = await calculatePricingAuthoritative(
       items.map((i) => ({
         variantId: i.variantId,
         productId: i.productId,

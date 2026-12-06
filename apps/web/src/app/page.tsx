@@ -28,8 +28,17 @@ export default function HomePage() {
     queryFn: () => apiPaginated<ProductSummary>("/catalog/products?limit=8&sort=popular"),
   });
 
+  const { data: recData } = useQuery({
+    queryKey: ["recommendations", "home"],
+    queryFn: () =>
+      apiRequest<{ mode: string; items: (ProductSummary & { recommendationReason?: string })[] }>(
+        "/recommendations?limit=4"
+      ),
+  });
+
   const categories = (catData?.categories ?? []).slice(0, 8);
   const products = prodData?.items ?? [];
+  const recommended = recData?.items ?? [];
 
   return (
     <div className="space-y-14 pb-12">
@@ -125,6 +134,32 @@ export default function HomePage() {
                   {cat._count?.products ?? 0} products
                 </p>
               </Link>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Recommended for You */}
+      {recommended.length > 0 && (
+        <section className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 space-y-5">
+          <div className="flex items-center justify-between">
+            <div>
+              <h2 className="text-2xl font-bold text-slate-900">
+                {recData?.mode === "personalized" ? "Recommended for You" : "Trending Picks"}
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                {recData?.mode === "personalized"
+                  ? "Tailored from your recent browsing and interests"
+                  : "Curated highlights from verified sellers"}
+              </p>
+            </div>
+            <Link href="/products" className="text-sm font-medium text-indigo-600 hover:text-indigo-700 inline-flex items-center gap-1">
+              Explore more <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+            {recommended.map((product) => (
+              <ProductCard key={product.id} product={product} />
             ))}
           </div>
         </section>

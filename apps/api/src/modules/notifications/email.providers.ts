@@ -27,6 +27,15 @@ export class BrevoHttpsEmailProvider implements IEmailProvider {
       headers: { "api-key": env.BREVO_API_KEY, Accept: "application/json" },
       signal: AbortSignal.timeout(10_000),
     });
+    if (res.status === 401) {
+      return { ok: false, details: "Brevo API key was rejected (HTTP 401)." };
+    }
+    if (res.status === 403) {
+      return {
+        ok: true,
+        details: "Brevo API key configured (scoped transactional email key; /v3/account restricted).",
+      };
+    }
     if (!res.ok) {
       return { ok: false, details: `Brevo API responded with HTTP ${res.status}` };
     }
