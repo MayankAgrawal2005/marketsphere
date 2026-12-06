@@ -1,0 +1,5 @@
+# Default code owners for MarketSphere
+* @MayankAgrawal2005
+/apps/api/prisma/ @MayankAgrawal2005
+/apps/api/src/modules/auth/ @MayankAgrawal2005
+/apps/api/src/modules/payments/ @MayankAgrawal2005
