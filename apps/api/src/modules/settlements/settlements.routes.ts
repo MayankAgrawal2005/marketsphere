@@ -146,7 +146,7 @@ settlementsRouter.get(
             sellerOrderGroup: {
               status: "DELIVERED",
               order: {
-                paymentStatus: "SUCCEEDED",
+                paymentStatus: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] },
                 returnRequests: {
                   none: { status: { in: ["REQUESTED", "APPROVED", "RECEIVED", "REFUND_INITIATED"] } },
                 },
@@ -178,7 +178,7 @@ settlementsRouter.post(
             sellerOrderGroup: {
               status: "DELIVERED",
               order: {
-                paymentStatus: "SUCCEEDED",
+                paymentStatus: { in: ["SUCCEEDED", "PARTIALLY_REFUNDED"] },
                 returnRequests: {
                   none: { status: { in: ["REQUESTED", "APPROVED", "RECEIVED", "REFUND_INITIATED"] } },
                 },

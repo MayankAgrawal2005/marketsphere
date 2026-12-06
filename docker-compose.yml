@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: marketsphere_local_dev
       POSTGRES_DB: marketsphere_dev
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - marketsphere_pgdata:/var/lib/postgresql/data
       - ./infrastructure/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -23,7 +23,7 @@ services:
     container_name: marketsphere-redis
     restart: unless-stopped
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     command: redis-server --appendonly yes
     volumes:
       - marketsphere_redisdata:/data

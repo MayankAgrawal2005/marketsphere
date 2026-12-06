@@ -81,6 +81,10 @@ describe("MarketSphere Real PostgreSQL Integration Suite", () => {
   let custBAddressId = "";
 
   beforeAll(async () => {
+    const activeUrl = process.env.DATABASE_URL ?? "";
+    if (activeUrl.includes("supabase.co") || activeUrl.includes("pooler.supabase.com")) {
+      throw new Error("SAFETY ABORT: Integration tests must never run against Supabase cloud.");
+    }
     try {
       await prisma.$queryRaw`SELECT 1`;
       dbReady = true;
@@ -93,7 +97,13 @@ describe("MarketSphere Real PostgreSQL Integration Suite", () => {
       path.resolve(process.cwd(), "prisma/constraints.sql"),
       "utf8"
     );
-    await prisma.$executeRawUnsafe(constraintsSql);
+    const statements = constraintsSql
+      .split(";")
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0 && !s.startsWith("--"));
+    for (const stmt of statements) {
+      await prisma.$executeRawUnsafe(stmt);
+    }
     await resetTestDatabase();
 
     const hash = await bcrypt.hash("TestPass123!", 8);
@@ -553,5 +563,124 @@ describe("MarketSphere Real PostgreSQL Integration Suite", () => {
       .post("/api/v1/settlements/admin/batches/process")
       .set("Authorization", `Bearer ${adminToken}`);
     expect(settleAgain.status).toBe(409);
+
+    // Invalid order transition: cannot cancel a DELIVERED order
+    const cancelDelivered = await request(app)
+      .post(`/api/v1/orders/${order.id}/cancel`)
+      .set("Authorization", `Bearer ${custAToken}`)
+      .send({ reason: "Late cancel" });
+    expect(cancelDelivered.status).toBe(409);
+
+    // Duplicate return prevention: only 1 more unit left to return, requesting 2 must fail
+    const dupReturn = await request(app)
+      .post("/api/v1/returns")
+      .set("Authorization", `Bearer ${custAToken}`)
+      .send({
+        orderId: order.id,
+        reason: "Duplicate return attempt",
+        items: [{ orderItemId, quantity: 2 }],
+      });
+    expect(dupReturn.status).toBe(409);
+  });
+
+  it("enforces atomic multi-item rollback, concurrent coupon limits, and seller isolation", async () => {
+    if (!dbReady) return;
+
+    // Create a second seller and verify isolation
+    await request(app).post("/api/v1/auth/register-seller").send({
+      email: "seller2@test.local",
+      password: "TestPass123!",
+      fullName: "Seller Two",
+      phone: "9988776600",
+      storeName: "Isolated Store",
+      description: "Second store for ownership isolation testing.",
+      businessAddress: "Mumbai, Maharashtra",
+    });
+    const seller2Token = (
+      await request(app)
+        .post("/api/v1/auth/login")
+        .send({ email: "seller2@test.local", password: "TestPass123!" })
+    ).body.data.accessToken;
+
+    const seller1Products = await request(app)
+      .get("/api/v1/catalog/seller/products")
+      .set("Authorization", `Bearer ${sellerToken}`);
+    const seller1ProdId = seller1Products.body.data.products[0].id;
+
+    const crossEdit = await request(app)
+      .patch(`/api/v1/catalog/seller/products/${seller1ProdId}`)
+      .set("Authorization", `Bearer ${seller2Token}`)
+      .send({ name: "Hijacked Product" });
+    expect(crossEdit.status).toBe(403);
+
+    // Atomic multi-item rollback: variantMultiId has stock, variantLastUnitId has 0 onHandQty
+    const beforeBal = await prisma.inventoryBalance.findUniqueOrThrow({
+      where: { variantId_warehouseId: { variantId: variantMultiId, warehouseId } },
+    });
+
+    await request(app)
+      .post("/api/v1/cart/items")
+      .set("Authorization", `Bearer ${custAToken}`)
+      .send({ variantId: variantMultiId, quantity: 1 });
+
+    // Force-insert out-of-stock item into cart to test checkout atomic rollback
+    const cartA = await prisma.cart.findUniqueOrThrow({
+      where: { userId: (await prisma.user.findUniqueOrThrow({ where: { email: "custa@test.local" } })).id },
+    });
+    await prisma.cartItem.create({
+      data: { cartId: cartA.id, variantId: variantLastUnitId, quantity: 1 },
+    });
+
+    const rollbackRes = await request(app)
+      .post("/api/v1/checkout")
+      .set("Authorization", `Bearer ${custAToken}`)
+      .send({ addressId: custAAddressId, idempotencyKey: "rollback-test-1" });
+    expect(rollbackRes.status).toBe(409);
+
+    const afterBal = await prisma.inventoryBalance.findUniqueOrThrow({
+      where: { variantId_warehouseId: { variantId: variantMultiId, warehouseId } },
+    });
+    expect(afterBal.reservedQty).toBe(beforeBal.reservedQty);
+
+    // Clean cartA
+    await prisma.cartItem.deleteMany({ where: { cartId: cartA.id } });
+
+    // Concurrent coupon limit = 1: two customers race to claim
+    await prisma.promotion.create({
+      data: {
+        code: "ONETIME1",
+        name: "One Time Coupon",
+        type: "FIXED_AMOUNT",
+        value: 10000,
+        minOrderPaise: 10000,
+        startsAt: new Date(Date.now() - 60000),
+        expiresAt: new Date(Date.now() + 3600000),
+        totalUsageLimit: 1,
+        perUserLimit: 1,
+        isActive: true,
+      },
+    });
+
+    await request(app)
+      .post("/api/v1/cart/items")
+      .set("Authorization", `Bearer ${custAToken}`)
+      .send({ variantId: variantMultiId, quantity: 1 });
+    await request(app)
+      .post("/api/v1/cart/items")
+      .set("Authorization", `Bearer ${custBToken}`)
+      .send({ variantId: variantMultiId, quantity: 1 });
+
+    const [c1, c2] = await Promise.all([
+      request(app)
+        .post("/api/v1/checkout")
+        .set("Authorization", `Bearer ${custAToken}`)
+        .send({ addressId: custAAddressId, couponCode: "ONETIME1", idempotencyKey: "coup-a" }),
+      request(app)
+        .post("/api/v1/checkout")
+        .set("Authorization", `Bearer ${custBToken}`)
+        .send({ addressId: custBAddressId, couponCode: "ONETIME1", idempotencyKey: "coup-b" }),
+    ]);
+
+    expect([c1.status, c2.status].sort()).toEqual([201, 400]);
   });
 });
