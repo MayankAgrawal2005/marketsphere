@@ -33,6 +33,21 @@ services:
       timeout: 5s
       retries: 10
 
+  commerce-engine:
+    build:
+      context: ./services/commerce-engine
+    container_name: marketsphere-commerce-engine
+    restart: unless-stopped
+    environment:
+      INTERNAL_SERVICE_SECRET: ${INTERNAL_SERVICE_SECRET:-dev-internal-service-secret}
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 volumes:
   marketsphere_pgdata:
   marketsphere_redisdata:

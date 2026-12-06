@@ -226,6 +226,7 @@ model Seller {
   promotions        Promotion[]
   commissionEntries CommissionEntry[]
   settlementItems   SettlementItem[]
+  bulkImportJobs    BulkImportJob[]
 
   @@index([status])
 }
@@ -678,6 +679,11 @@ model Shipment {
   trackingNumber     String         @unique
   carrier            String         @default("MarketSphere Internal")
   providerMode       String         @default("internal")
+  providerShipmentId String?        @unique
+  providerRateId     String?
+  labelUrl           String?
+  trackingUrl        String?
+  ratePaise          Int?
   status             ShipmentStatus @default(PENDING)
   claimedById        String?
   dispatchedAt       DateTime?
@@ -990,4 +996,37 @@ model EmailDeliveryLog {
 
   @@index([recipientEmail, createdAt])
   @@index([status, createdAt])
+}
+
+model ShippingWebhookEvent {
+  id              String   @id @default(cuid())
+  provider        String
+  providerEventId String   @unique
+  eventType       String
+  payload         Json
+  processedAt     DateTime @default(now())
+
+  @@index([provider, eventType])
+}
+
+model BulkImportJob {
+  id              String   @id @default(cuid())
+  sellerId        String
+  actorId         String
+  filename        String
+  status          String // "PREVIEW" | "PROCESSING" | "COMPLETED" | "FAILED"
+  totalRows       Int      @default(0)
+  validRows       Int      @default(0)
+  errorRows       Int      @default(0)
+  createdProducts Int      @default(0)
+  updatedVariants Int      @default(0)
+  normalizedRows  Json?
+  errorsJson      Json?
+  errorReportCsv  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  seller Seller @relation(fields: [sellerId], references: [id], onDelete: Cascade)
+
+  @@index([sellerId, createdAt])
 }

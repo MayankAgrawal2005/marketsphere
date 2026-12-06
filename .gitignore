@@ -45,6 +45,7 @@ playwright-report/
 .venv/
 __pycache__/
 *.pyc
+.pytest_cache/
 
 # OS & IDE
 .DS_Store

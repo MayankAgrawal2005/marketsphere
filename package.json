@@ -9,6 +9,7 @@
   ],
   "scripts": {
     "dev:api": "npm run dev --workspace=@marketsphere/api",
+    "dev:worker": "npm run dev:worker --workspace=@marketsphere/api",
     "dev:web": "npm run dev --workspace=@marketsphere/web",
     "build": "npm run build --workspace=@marketsphere/shared && npm run build --workspace=@marketsphere/api && npm run build --workspace=@marketsphere/web",
     "build:shared": "npm run build --workspace=@marketsphere/shared",

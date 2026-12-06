@@ -40,10 +40,21 @@ const envSchema = z.object({
   RETURN_WINDOW_DAYS: z.coerce.number().int().positive().default(7),
   DEFAULT_COMMISSION_BPS: z.coerce.number().int().nonnegative().max(5000).default(1000),
 
-  PAYMENT_PROVIDER: z.enum(["simulator", "stripe_sandbox"]).default("simulator"),
+  PAYMENT_PROVIDER: z
+    .enum(["simulator", "stripe_sandbox", "razorpay", "razorpay_test"])
+    .default("simulator"),
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
-  SHIPPING_PROVIDER: z.enum(["internal", "easypost_sandbox"]).default("internal"),
+  RAZORPAY_KEY_ID: z.string().optional(),
+  RAZORPAY_KEY_SECRET: z.string().optional(),
+  RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
+  SHIPPING_PROVIDER: z
+    .enum(["internal", "easypost_sandbox", "easypost_test", "easypost"])
+    .default("internal"),
+  EASYPOST_API_KEY: z.string().optional(),
+  EASYPOST_WEBHOOK_SECRET: z.string().optional(),
+  PYTHON_SERVICE_URL: z.string().url().default("http://localhost:8000"),
+  INTERNAL_SERVICE_SECRET: z.string().default("dev-internal-service-secret"),
 
   EMAIL_PROVIDER: z.enum(["console", "smtp", "mailpit", "brevo"]).default("console"),
   EMAIL_FROM: z.string().default("MarketSphere <no-reply@marketsphere.local>"),
