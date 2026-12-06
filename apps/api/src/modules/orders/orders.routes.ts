@@ -29,7 +29,23 @@ ordersRouter.get("/my", requireAuth, async (req, res, next) => {
           sellerGroups: {
             include: {
               seller: { select: { id: true, storeName: true, slug: true } },
-              items: true,
+              items: {
+                include: {
+                  variant: {
+                    select: {
+                      product: {
+                        select: {
+                          images: {
+                            orderBy: [{ isCover: "desc" }, { sortOrder: "asc" }],
+                            take: 1,
+                            select: { publicUrl: true, altText: true },
+                          },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
               shipments: { include: { statusHistory: { orderBy: { createdAt: "asc" } } } },
             },
           },
@@ -65,7 +81,23 @@ ordersRouter.get("/seller", requireAuth, requireRoles("SELLER"), async (req, res
             createdAt: true,
           },
         },
-        items: true,
+        items: {
+          include: {
+            variant: {
+              select: {
+                product: {
+                  select: {
+                    images: {
+                      orderBy: [{ isCover: "desc" }, { sortOrder: "asc" }],
+                      take: 1,
+                      select: { publicUrl: true, altText: true },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
         shipments: true,
       },
       take: 100,
@@ -119,7 +151,23 @@ ordersRouter.get("/:id", requireAuth, async (req, res, next) => {
         sellerGroups: {
           include: {
             seller: { select: { id: true, storeName: true, slug: true } },
-            items: true,
+            items: {
+              include: {
+                variant: {
+                  select: {
+                    product: {
+                      select: {
+                        images: {
+                          orderBy: [{ isCover: "desc" }, { sortOrder: "asc" }],
+                          take: 1,
+                          select: { publicUrl: true, altText: true },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
             shipments: {
               include: {
                 items: true,

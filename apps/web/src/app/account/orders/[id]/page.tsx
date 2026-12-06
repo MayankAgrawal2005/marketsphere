@@ -3,9 +3,9 @@
 import React, { useState } from "react";
 import { useParams } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Truck, RotateCcw, Star, CreditCard, MapPin, Store } from "lucide-react";
+import { Truck, RotateCcw, Star, CreditCard, MapPin, Store, Package } from "lucide-react";
 import { formatINR, formatISTDateTime } from "@marketsphere/shared";
-import { apiRequest } from "@/lib/api";
+import { apiRequest, resolveImageUrl } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 import { PortalShell, ACCOUNT_NAV } from "@/components/ui/PortalShell";
 import { Badge, humanizeStatus } from "@/components/ui/Badge";
@@ -34,7 +34,8 @@ interface OrderDetail {
     state: string;
     postalCode: string;
   };
-  refunds?: { id: string; amountPaise: number; status: string }[];
+  refunds?: { id: string; amountPaise: number; status: string; createdAt?: string }[];
+  returnRequests?: { id: string; status: string; reason: string; createdAt: string }[];
   statusHistory?: { id: string; status: string; note?: string | null; createdAt: string }[];
   sellerGroups: {
     id: string;
@@ -49,15 +50,56 @@ interface OrderDetail {
       returnedQuantity: number;
       unitPricePaise: number;
       lineTotalPaise: number;
+      variant?: {
+        product?: {
+          images?: { publicUrl: string; altText?: string | null }[];
+        };
+      };
     }[];
     shipments: {
       id: string;
       trackingNumber: string;
       carrier: string;
+      providerMode?: string;
       status: string;
       statusHistory: { id: string; status: string; note?: string | null; createdAt: string }[];
     }[];
   }[];
+}
+
+function mapCustomerOrderTimelineEntry(status: string): { label: string; description: string } {
+  switch (status) {
+    case "PENDING_PAYMENT":
+      return { label: "Order placed", description: "Your order has been created and is awaiting payment." };
+    case "CONFIRMED":
+      return { label: "Payment confirmed", description: "Payment verified and your order is confirmed." };
+    case "PROCESSING":
+      return { label: "Preparing your order", description: "The seller is preparing your items for dispatch." };
+    case "PACKED":
+      return { label: "Packed", description: "Your items are packed and ready for carrier pickup." };
+    case "PARTIALLY_SHIPPED":
+      return { label: "Partially shipped", description: "Some items in your order have shipped." };
+    case "SHIPPED":
+      return { label: "Shipped", description: "Your package has been dispatched." };
+    case "IN_TRANSIT":
+      return { label: "In transit", description: "Your shipment is on the way to your city." };
+    case "OUT_FOR_DELIVERY":
+      return { label: "Out for delivery", description: "Your package is out for delivery." };
+    case "PARTIALLY_DELIVERED":
+      return { label: "Partially delivered", description: "Part of your order has been delivered." };
+    case "DELIVERED":
+      return { label: "Delivered", description: "Your order has been delivered." };
+    case "CANCELLED":
+      return { label: "Order cancelled", description: "This order was cancelled." };
+    case "RETURN_REQUESTED":
+      return { label: "Return requested", description: "Your return request has been submitted." };
+    case "REFUND_PROCESSING":
+      return { label: "Refund processing", description: "Your refund is being processed." };
+    case "REFUNDED":
+      return { label: "Refunded", description: "Your refund has been completed." };
+    default:
+      return { label: humanizeStatus(status), description: "" };
+  }
 }
 
 export default function OrderDetailPage() {
@@ -353,17 +395,45 @@ export default function OrderDetailPage() {
             <div className="ms-card p-6 space-y-4">
               <h3 className="font-heading text-[17px] font-bold text-[#101828]">Order Timeline</h3>
               <Timeline
-                steps={order.statusHistory.map((h, i) => ({
-                  label: humanizeStatus(h.status),
-                  description: h.note ?? undefined,
-                  date: formatISTDateTime(h.createdAt),
-                  state:
-                    h.status === "CANCELLED"
-                      ? "danger"
-                      : i === order.statusHistory!.length - 1
-                      ? "current"
-                      : "done",
-                }))}
+                steps={[
+                  ...order.statusHistory.map((h, i) => {
+                    const mapped = mapCustomerOrderTimelineEntry(h.status);
+                    const isFinalDelivered =
+                      h.status === "DELIVERED" ||
+                      (order.status === "DELIVERED" && i === order.statusHistory!.length - 1);
+                    return {
+                      label: mapped.label,
+                      description: mapped.description || undefined,
+                      date: formatISTDateTime(h.createdAt),
+                      state:
+                        h.status === "CANCELLED"
+                          ? ("danger" as const)
+                          : isFinalDelivered || i < order.statusHistory!.length - 1
+                          ? ("done" as const)
+                          : ("current" as const),
+                    };
+                  }),
+                  ...(order.returnRequests ?? []).map((rr) => ({
+                    label:
+                      rr.status === "APPROVED"
+                        ? "Return approved"
+                        : rr.status === "REJECTED"
+                        ? "Return rejected"
+                        : "Return requested",
+                    description: rr.reason,
+                    date: formatISTDateTime(rr.createdAt),
+                    state:
+                      rr.status === "REJECTED"
+                        ? ("danger" as const)
+                        : ("done" as const),
+                  })),
+                  ...(order.refunds ?? []).map((rf) => ({
+                    label: rf.status === "SUCCEEDED" ? "Refunded" : "Refund processing",
+                    description: `${formatINR(rf.amountPaise)}`,
+                    date: rf.createdAt ? formatISTDateTime(rf.createdAt) : undefined,
+                    state: rf.status === "SUCCEEDED" ? ("done" as const) : ("current" as const),
+                  })),
+                ]}
               />
             </div>
           )}
@@ -379,56 +449,75 @@ export default function OrderDetailPage() {
               </div>
 
               <div className="divide-y divide-[#E2E8F0]">
-                {group.items.map((item) => (
-                  <div
-                    key={item.id}
-                    className="py-3.5 flex flex-wrap items-center justify-between gap-3"
-                  >
-                    <div>
-                      <p className="font-semibold text-[15px] text-[#101828]">
-                        {item.productNameSnapshot}
-                      </p>
-                      <p className="text-[13.5px] text-[#64748B] ms-num">
-                        {item.variantTitleSnapshot} · Qty {item.quantity} ·{" "}
-                        {formatINR(item.unitPricePaise)} each
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-heading font-bold text-[15.5px] text-[#101828] mr-2 ms-num">
-                        {formatINR(item.lineTotalPaise)}
-                      </span>
-                      {item.deliveredQuantity > 0 && (
-                        <>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() =>
-                              setReviewItem({ id: item.id, name: item.productNameSnapshot })
-                            }
-                          >
-                            <Star className="h-3.5 w-3.5" /> Review
-                          </Button>
-                          {item.deliveredQuantity - item.returnedQuantity > 0 && (
+                {group.items.map((item) => {
+                  const thumbUrl = resolveImageUrl(item.variant?.product?.images?.[0]?.publicUrl);
+                  return (
+                    <div
+                      key={item.id}
+                      className="py-3.5 flex flex-wrap items-center justify-between gap-3"
+                    >
+                      <div className="flex items-center gap-3.5 min-w-0">
+                        <div className="h-14 w-14 rounded-[10px] bg-[#F8FAFC] border border-[#E2E8F0] overflow-hidden shrink-0 flex items-center justify-center">
+                          {thumbUrl ? (
+                            <img
+                              src={thumbUrl}
+                              alt={
+                                item.variant?.product?.images?.[0]?.altText ??
+                                item.productNameSnapshot
+                              }
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <Package className="h-5 w-5 text-slate-300" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="font-semibold text-[15px] text-[#101828] truncate">
+                            {item.productNameSnapshot}
+                          </p>
+                          <p className="text-[13.5px] text-[#64748B] ms-num">
+                            {item.variantTitleSnapshot} · Qty {item.quantity} ·{" "}
+                            {formatINR(item.unitPricePaise)} each
+                          </p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-heading font-bold text-[15.5px] text-[#101828] mr-2 ms-num">
+                          {formatINR(item.lineTotalPaise)}
+                        </span>
+                        {item.deliveredQuantity > 0 && (
+                          <>
                             <Button
                               variant="outline"
                               size="sm"
-                              onClick={() => {
-                                setReturnQty(1);
-                                setReturnItem({
-                                  id: item.id,
-                                  name: item.productNameSnapshot,
-                                  maxQty: item.deliveredQuantity - item.returnedQuantity,
-                                });
-                              }}
+                              onClick={() =>
+                                setReviewItem({ id: item.id, name: item.productNameSnapshot })
+                              }
                             >
-                              <RotateCcw className="h-3.5 w-3.5" /> Return
+                              <Star className="h-3.5 w-3.5" /> Review
                             </Button>
-                          )}
-                        </>
-                      )}
+                            {item.deliveredQuantity - item.returnedQuantity > 0 && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => {
+                                  setReturnQty(1);
+                                  setReturnItem({
+                                    id: item.id,
+                                    name: item.productNameSnapshot,
+                                    maxQty: item.deliveredQuantity - item.returnedQuantity,
+                                  });
+                                }}
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" /> Return
+                              </Button>
+                            )}
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {group.shipments.length > 0 && (
@@ -441,9 +530,14 @@ export default function OrderDetailPage() {
                       key={s.id}
                       className="rounded-[12px] bg-[#F8FAFC] border border-[#E2E8F0] p-4 text-[13.5px] space-y-2"
                     >
-                      <div className="flex justify-between items-center font-semibold text-[#101828]">
+                      <div className="flex flex-wrap justify-between items-center gap-2 font-semibold text-[#101828]">
                         <span className="ms-num">
                           {s.carrier} · {s.trackingNumber}
+                          {s.providerMode && s.providerMode !== "easypost" && (
+                            <span className="ml-2 text-[11.5px] font-medium text-[#64748B]">
+                              (Sandbox test shipment)
+                            </span>
+                          )}
                         </span>
                         <Badge status={s.status}>{s.status}</Badge>
                       </div>
@@ -454,7 +548,6 @@ export default function OrderDetailPage() {
                             <strong className="text-[#344054]">
                               {humanizeStatus(h.status)}
                             </strong>
-                            {h.note ? `: ${h.note}` : ""}
                           </p>
                         ))}
                       </div>

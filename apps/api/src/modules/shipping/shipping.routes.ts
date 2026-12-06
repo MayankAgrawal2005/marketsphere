@@ -181,7 +181,23 @@ shippingRouter.get(
             },
           },
           seller: { select: { id: true, storeName: true } },
-          items: true,
+          items: {
+            include: {
+              variant: {
+                select: {
+                  product: {
+                    select: {
+                      images: {
+                        orderBy: [{ isCover: "desc" }, { sortOrder: "asc" }],
+                        take: 1,
+                        select: { publicUrl: true, altText: true },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
           shipments: { include: { items: true, warehouse: true } },
         },
         orderBy: { createdAt: "asc" },

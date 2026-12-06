@@ -2,10 +2,13 @@
 
 import React from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { apiRequest } from "@/lib/api";
+import { Package, ClipboardList } from "lucide-react";
+import { apiRequest, resolveImageUrl } from "@/lib/api";
 import { PortalShell, WAREHOUSE_NAV } from "@/components/ui/PortalShell";
-import { Badge } from "@/components/ui/Badge";
+import { Badge, humanizeStatus } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { PageTransition } from "@/components/ui/Motion";
 import { useToast } from "@/components/ui/Toast";
 
 export default function WarehouseFulfillmentPage() {
@@ -26,7 +29,14 @@ export default function WarehouseFulfillmentPage() {
           status: string;
           order: { orderNumber: string };
           seller: { storeName: string };
-          items: { id: string; productNameSnapshot: string; quantity: number; shippedQuantity: number; cancelledQuantity: number }[];
+          items: {
+            id: string;
+            productNameSnapshot: string;
+            quantity: number;
+            shippedQuantity: number;
+            cancelledQuantity: number;
+            variant?: { product?: { images?: { publicUrl: string }[] } };
+          }[];
         }[];
       }>("/shipping/queue"),
   });
@@ -99,46 +109,80 @@ export default function WarehouseFulfillmentPage() {
       allowedRoles={["WAREHOUSE_OPERATOR", "MARKETPLACE_ADMIN"]}
       navItems={WAREHOUSE_NAV}
     >
-      <div className="space-y-8">
-        <div className="space-y-3">
-          <h2 className="text-lg font-bold text-slate-900">Fulfillment Queue</h2>
+      <PageTransition className="space-y-8">
+        <div className="space-y-4">
+          <h2 className="font-heading text-[20px] font-bold text-[#101828]">Fulfillment Queue</h2>
           {(queueData?.queue.length ?? 0) === 0 ? (
-            <p className="text-sm text-slate-500">No pending items in fulfillment queue.</p>
+            <EmptyState
+              icon={ClipboardList}
+              title="No orders awaiting fulfillment"
+              description="Paid and confirmed seller orders ready for picking will appear here."
+            />
           ) : (
             queueData!.queue.map((g) => (
-              <div key={g.id} className="rounded-2xl bg-white p-5 border border-slate-200 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <p className="font-bold text-slate-900">
-                    {g.order.orderNumber} · {g.seller.storeName}
-                  </p>
-                  <p className="text-sm text-slate-600">
-                    {g.items.map((i) => `${i.productNameSnapshot} (${i.quantity - i.shippedQuantity} to ship)`).join(", ")}
-                  </p>
+              <div key={g.id} className="ms-card p-5 space-y-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <p className="font-heading text-[17px] font-bold text-[#101828] ms-num">
+                      {g.order.orderNumber} · {g.seller.storeName}
+                    </p>
+                  </div>
+                  <Button
+                    size="sm"
+                    disabled={!whData?.warehouses.length}
+                    loading={claimMutation.isPending}
+                    onClick={() => claimMutation.mutate(g)}
+                  >
+                    Claim & Create Shipment
+                  </Button>
                 </div>
-                <Button
-                  size="sm"
-                  disabled={!whData?.warehouses.length}
-                  loading={claimMutation.isPending}
-                  onClick={() => claimMutation.mutate(g)}
-                >
-                  Claim & Create Shipment
-                </Button>
+                <div className="flex flex-wrap gap-2.5">
+                  {g.items.map((i) => {
+                    const thumb = resolveImageUrl(i.variant?.product?.images?.[0]?.publicUrl);
+                    const toShip = i.quantity - i.cancelledQuantity - i.shippedQuantity;
+                    return (
+                      <div
+                        key={i.id}
+                        className="inline-flex items-center gap-2.5 rounded-[10px] bg-[#F8FAFC] border border-[#E2E8F0] pr-3 p-1.5"
+                      >
+                        <div className="h-10 w-10 rounded-[8px] bg-white border border-[#E2E8F0] overflow-hidden shrink-0 flex items-center justify-center">
+                          {thumb ? (
+                            <img
+                              src={thumb}
+                              alt={i.productNameSnapshot}
+                              className="h-full w-full object-cover"
+                            />
+                          ) : (
+                            <Package className="h-4 w-4 text-slate-300" />
+                          )}
+                        </div>
+                        <span className="text-[13.5px] font-medium text-[#101828]">
+                          {i.productNameSnapshot}{" "}
+                          <span className="text-[#5B45F5] ms-num">({toShip} to ship)</span>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
             ))
           )}
         </div>
 
-        <div className="space-y-3">
-          <h2 className="text-lg font-bold text-slate-900">Active Shipments</h2>
+        <div className="space-y-4">
+          <h2 className="font-heading text-[20px] font-bold text-[#101828]">Active Shipments</h2>
           {(shipData?.shipments ?? []).map((s) => {
             const next = nextStep[s.status];
             return (
-              <div key={s.id} className="rounded-2xl bg-white p-5 border border-slate-200 flex flex-wrap items-center justify-between gap-4">
+              <div
+                key={s.id}
+                className="ms-card p-5 flex flex-wrap items-center justify-between gap-4"
+              >
                 <div>
-                  <p className="font-bold text-slate-900">
+                  <p className="font-heading text-[16.5px] font-bold text-[#101828] ms-num">
                     {s.trackingNumber} — {s.sellerOrderGroup.order.orderNumber}
                   </p>
-                  <p className="text-xs text-slate-500">
+                  <p className="text-[13px] text-[#64748B]">
                     {s.carrier} ({s.providerMode}) · Warehouse: {s.warehouse.code}
                   </p>
                 </div>
@@ -150,7 +194,9 @@ export default function WarehouseFulfillmentPage() {
                       variant="outline"
                       onClick={() => advanceMutation.mutate({ id: s.id, status: next })}
                     >
-                      Mark {next}
+                      {next === "DELIVERED"
+                        ? "Simulate Delivered (Test)"
+                        : `Mark ${humanizeStatus(next)}`}
                     </Button>
                   )}
                 </div>
@@ -158,7 +204,7 @@ export default function WarehouseFulfillmentPage() {
             );
           })}
         </div>
-      </div>
+      </PageTransition>
     </PortalShell>
   );
 }

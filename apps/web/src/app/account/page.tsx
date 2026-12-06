@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { Package, Search, ArrowRight, Store } from "lucide-react";
 import { formatINR, formatISTDateTime } from "@marketsphere/shared";
-import { apiPaginated } from "@/lib/api";
+import { apiPaginated, resolveImageUrl } from "@/lib/api";
 import { PortalShell, ACCOUNT_NAV } from "@/components/ui/PortalShell";
 import { Badge } from "@/components/ui/Badge";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -23,7 +23,12 @@ interface OrderSummary {
   sellerGroups: {
     id: string;
     seller: { storeName: string };
-    items: { id: string; productNameSnapshot: string; quantity: number }[];
+    items: {
+      id: string;
+      productNameSnapshot: string;
+      quantity: number;
+      variant?: { product?: { images?: { publicUrl: string }[] } };
+    }[];
   }[];
 }
 
@@ -153,20 +158,42 @@ export default function CustomerOrdersPage() {
                     </div>
                   </div>
 
-                  <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
-                    <div className="text-[14.5px] text-[#344054] space-y-1.5">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div className="space-y-2">
                       {order.sellerGroups.map((g) => (
-                        <p key={g.id} className="flex items-start gap-2">
-                          <Store className="h-4 w-4 text-[#64748B] shrink-0 mt-0.5" />
-                          <span>
-                            <span className="font-semibold text-[#101828]">
-                              {g.seller.storeName}:
-                            </span>{" "}
-                            {g.items
-                              .map((i) => `${i.productNameSnapshot} × ${i.quantity}`)
-                              .join(", ")}
-                          </span>
-                        </p>
+                        <div key={g.id} className="space-y-2">
+                          <p className="flex items-center gap-1.5 text-[13.5px] font-semibold text-[#101828]">
+                            <Store className="h-4 w-4 text-[#5B45F5]" />
+                            {g.seller.storeName}
+                          </p>
+                          <div className="flex flex-wrap gap-2.5">
+                            {g.items.map((item) => {
+                              const thumb = resolveImageUrl(item.variant?.product?.images?.[0]?.publicUrl);
+                              return (
+                                <div
+                                  key={item.id}
+                                  className="inline-flex items-center gap-2.5 rounded-[10px] bg-[#F8FAFC] border border-[#E2E8F0] pr-3 p-1.5"
+                                >
+                                  <div className="h-9 w-9 rounded-[7px] bg-white border border-[#E2E8F0] overflow-hidden shrink-0 flex items-center justify-center">
+                                    {thumb ? (
+                                      <img
+                                        src={thumb}
+                                        alt={item.productNameSnapshot}
+                                        className="h-full w-full object-cover"
+                                      />
+                                    ) : (
+                                      <Package className="h-4 w-4 text-slate-300" />
+                                    )}
+                                  </div>
+                                  <span className="text-[13.5px] text-[#344054]">
+                                    {item.productNameSnapshot}{" "}
+                                    <span className="text-[#64748B] ms-num">× {item.quantity}</span>
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
                       ))}
                     </div>
 

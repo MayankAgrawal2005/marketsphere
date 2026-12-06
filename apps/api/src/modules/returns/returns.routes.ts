@@ -33,7 +33,27 @@ returnsRouter.get("/my", requireAuth, async (req, res, next) => {
       orderBy: { createdAt: "desc" },
       include: {
         order: { select: { id: true, orderNumber: true } },
-        items: { include: { orderItem: true } },
+        items: {
+          include: {
+            orderItem: {
+              include: {
+                variant: {
+                  select: {
+                    product: {
+                      select: {
+                        images: {
+                          orderBy: [{ isCover: "desc" }, { sortOrder: "asc" }],
+                          take: 1,
+                          select: { publicUrl: true, altText: true },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
         refunds: true,
       },
     });
@@ -63,7 +83,27 @@ returnsRouter.get(
         include: {
           order: { select: { id: true, orderNumber: true } },
           customer: { select: { id: true, fullName: true, email: true } },
-          items: { include: { orderItem: true } },
+          items: {
+          include: {
+            orderItem: {
+              include: {
+                variant: {
+                  select: {
+                    product: {
+                      select: {
+                        images: {
+                          orderBy: [{ isCover: "desc" }, { sortOrder: "asc" }],
+                          take: 1,
+                          select: { publicUrl: true, altText: true },
+                        },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
           refunds: true,
         },
         take: 100,
