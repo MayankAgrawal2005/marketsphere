@@ -17,33 +17,23 @@ MarketSphere/
   .github/        # CODEOWNERS and PR template
 ```
 
-## Local Setup
+## Local Setup (Single-Command Full Stack)
 
-1. **Install dependencies**:
-   ```bash
-   npm install
-   ```
-2. **Start local PostgreSQL & Redis** (for local dev & isolated integration tests):
-   ```bash
-   docker compose up -d
-   ```
-3. **Configure environment files**:
-   - Copy `apps/api/.env.example` to `apps/api/.env` and set `DATABASE_URL`, `DIRECT_URL`, `TEST_DATABASE_URL`, `JWT_ACCESS_SECRET`, `JWT_REFRESH_SECRET`, and `SEED_PASSWORD`.
+1. **Configure environment files** (already ignored by Git):
+   - Copy `apps/api/.env.example` to `apps/api/.env` and set your Supabase `DATABASE_URL`, `DIRECT_URL`, `DATABASE_CA_CERT_PATH`, `JWT_*`, `SEED_PASSWORD`, `BREVO_API_KEY`, `EMAIL_FROM`, `RAZORPAY_*`, `EASYPOST_*`, and `INTERNAL_SERVICE_SECRET`.
    - Copy `apps/web/.env.example` to `apps/web/.env.local`.
-4. **Generate Prisma client, push/migrate schema, and apply SQL CHECK constraints**:
+2. **Start all 6 services** (`postgres`, `redis`, `commerce-engine`, `api`, `worker`, `web`):
    ```bash
-   npm run db:generate
-   npm run db:migrate:deploy
+   docker compose up -d --build
    ```
-5. **Seed demonstration data**:
+3. **Stop all services** (preserves persistent volumes):
    ```bash
-   npm run db:seed
+   docker compose down
    ```
-6. **Start development servers**:
-   ```bash
-   npm run dev:api   # http://localhost:4000 (Swagger docs at /api/v1/docs)
-   npm run dev:web   # http://localhost:3000
-   ```
+4. **URLs**:
+   - Storefront & Portals: http://localhost:3000
+   - Express API & Swagger Docs: http://localhost:4000/api/v1/docs
+   - Python Commerce Engine Health: http://localhost:8000/health
 
 ## Verification Commands
 

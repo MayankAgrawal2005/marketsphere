@@ -2,28 +2,25 @@
 
 Use this guide to manually verify all five user roles, Python commerce services, Razorpay Test Mode, EasyPost Test Mode, and Brevo transactional emails locally before deployment.
 
-## 1. Local Startup Commands
+## 1. Single-Command Full-Stack Startup
 
-1. **Ensure Docker PostgreSQL & Redis are running**:
-   ```powershell
-   docker compose up -d postgres redis
-   ```
-2. **Start the Python Commerce Engine** (Terminal 1):
-   ```powershell
-   services/commerce-engine/.venv/Scripts/python.exe -m uvicorn app.main:app --app-dir services/commerce-engine --port 8000
-   ```
-3. **Start the Express API** (Terminal 2):
-   ```powershell
-   npm run dev:api
-   ```
-4. **Start the Background Worker** (Terminal 3):
-   ```powershell
-   npm run dev:worker
-   ```
-5. **Start the Next.js Frontend** (Terminal 4):
-   ```powershell
-   npm run dev:web
-   ```
+Start the entire 6-container stack (`postgres`, `redis`, `commerce-engine`, `api`, `worker`, `web`) with one command:
+
+```powershell
+docker compose up -d --build
+```
+
+Check container health:
+
+```powershell
+docker compose ps
+```
+
+Stop the stack when finished (preserves persistent volumes):
+
+```powershell
+docker compose down
+```
 
 ## 2. Application URLs & Demo Accounts
 

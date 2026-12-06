@@ -1,0 +1,14 @@
+node_modules
+.next
+dist
+.git
+.gitignore
+**/.env
+**/.env.local
+apps/api/certs
+apps/api/uploads
+services/commerce-engine/.venv
+**/__pycache__
+.pytest_cache
+coverage
+*.log
