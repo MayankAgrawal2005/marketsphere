@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { Truck, CheckCircle2, XCircle, PackageCheck, Warehouse } from "lucide-react";
 import { formatISTDateTime } from "@marketsphere/shared";
 import { apiRequest } from "@/lib/api";
 import { PortalShell, WAREHOUSE_NAV } from "@/components/ui/PortalShell";
@@ -9,6 +10,9 @@ import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import { Dialog } from "@/components/ui/Dialog";
 import { Input } from "@/components/ui/Input";
+import { EmptyState } from "@/components/ui/EmptyState";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { PageTransition } from "@/components/ui/Motion";
 import { useToast } from "@/components/ui/Toast";
 
 interface InboundItem {
@@ -35,12 +39,14 @@ export default function WarehouseInboundPage() {
   const queryClient = useQueryClient();
   const { toast } = useToast();
   const [receiving, setReceiving] = useState<InboundShipment | null>(null);
-  const [lineInputs, setLineInputs] = useState<Record<string, { accepted: number; damaged: number }>>({});
+  const [lineInputs, setLineInputs] = useState<
+    Record<string, { accepted: number; damaged: number }>
+  >({});
   const [receiptNotes, setReceiptNotes] = useState("");
   const [closing, setClosing] = useState<InboundShipment | null>(null);
   const [closeReason, setCloseReason] = useState("");
 
-  const { data } = useQuery({
+  const { data, isLoading } = useQuery({
     queryKey: ["inbound", "warehouse"],
     queryFn: () => apiRequest<{ shipments: InboundShipment[] }>("/inbound"),
   });
@@ -95,7 +101,8 @@ export default function WarehouseInboundPage() {
       void queryClient.invalidateQueries({ queryKey: ["warehouse", "overview"] });
       toast("Stock receipt recorded and inventory updated.", "success");
     },
-    onError: (err) => toast(err instanceof Error ? err.message : "Could not record receipt.", "error"),
+    onError: (err) =>
+      toast(err instanceof Error ? err.message : "Could not record receipt.", "error"),
   });
 
   const completeMutation = useMutation({
@@ -110,7 +117,8 @@ export default function WarehouseInboundPage() {
       void queryClient.invalidateQueries({ queryKey: ["inbound"] });
       toast("Shipment receiving completed.", "success");
     },
-    onError: (err) => toast(err instanceof Error ? err.message : "Could not complete shipment.", "error"),
+    onError: (err) =>
+      toast(err instanceof Error ? err.message : "Could not complete shipment.", "error"),
   });
 
   const openReceiveModal = (s: InboundShipment) => {
@@ -125,6 +133,8 @@ export default function WarehouseInboundPage() {
     setReceiving(s);
   };
 
+  const shipments = data?.shipments ?? [];
+
   return (
     <PortalShell
       title="Incoming Stock Shipments"
@@ -132,73 +142,177 @@ export default function WarehouseInboundPage() {
       allowedRoles={["WAREHOUSE_OPERATOR", "MARKETPLACE_ADMIN"]}
       navItems={WAREHOUSE_NAV}
     >
-      <div className="space-y-4">
-        {(data?.shipments ?? []).map((s) => (
-          <div key={s.id} className="rounded-2xl bg-white p-5 border border-slate-200 space-y-3">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="font-bold text-slate-900">
-                  {s.shipmentRef} — {s.seller.storeName} → {s.warehouse.code}
-                </p>
-                <p className="text-xs text-slate-500">
-                  {formatISTDateTime(s.createdAt)}
-                  {s.carrierRef ? ` · Carrier Ref: ${s.carrierRef}` : ""}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Badge status={s.status}>{s.status.replaceAll("_", " ")}</Badge>
-                {s.status === "REQUESTED" && (
-                  <>
-                    <Button size="sm" onClick={() => reviewMutation.mutate({ id: s.id, decision: "APPROVED" })}>
-                      Approve
-                    </Button>
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      onClick={() => reviewMutation.mutate({ id: s.id, decision: "REJECTED" })}
-                    >
-                      Reject
-                    </Button>
-                  </>
-                )}
-                {["APPROVED", "IN_TRANSIT", "PARTIALLY_RECEIVED"].includes(s.status) && (
-                  <Button size="sm" onClick={() => openReceiveModal(s)}>
-                    Receive & Inspect
-                  </Button>
-                )}
-                {s.status === "PARTIALLY_RECEIVED" && (
-                  <Button size="sm" variant="outline" onClick={() => setClosing(s)}>
-                    Complete Receiving
-                  </Button>
-                )}
-              </div>
-            </div>
-
-            <div className="text-xs text-slate-700 space-y-1 pt-2 border-t border-slate-100">
-              {s.items.map((i) => (
-                <p key={i.id}>
-                  <strong>{i.variant.product.name}</strong> ({i.variant.sku}) — Expected:{" "}
-                  {i.expectedQty} | Received: {i.receivedQty} (Accepted: {i.acceptedQty}, Damaged:{" "}
-                  {i.damagedQty}) | Remaining: {i.expectedQty - i.receivedQty}
-                </p>
-              ))}
-            </div>
+      <PageTransition className="space-y-4">
+        {isLoading ? (
+          <div className="space-y-4">
+            <Skeleton className="h-40 w-full rounded-[16px]" />
+            <Skeleton className="h-40 w-full rounded-[16px]" />
           </div>
-        ))}
-      </div>
+        ) : shipments.length === 0 ? (
+          <EmptyState
+            icon={Truck}
+            title="No incoming stock shipments"
+            description="Seller stock shipment requests assigned to your warehouse will appear here."
+          />
+        ) : (
+          shipments.map((s) => {
+            const totalExpected = s.items.reduce((sum, i) => sum + i.expectedQty, 0);
+            const totalReceived = s.items.reduce((sum, i) => sum + i.receivedQty, 0);
+            const pct =
+              totalExpected > 0 ? Math.min(100, Math.round((totalReceived / totalExpected) * 100)) : 0;
 
-      <Dialog open={!!receiving} onClose={() => setReceiving(null)} title={`Receive Stock — ${receiving?.shipmentRef ?? ""}`}>
+            return (
+              <div key={s.id} className="ms-card p-5 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-[#E2E8F0]">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <span className="font-heading text-[18px] font-bold text-[#101828] ms-num">
+                        {s.shipmentRef}
+                      </span>
+                      <span className="text-[14px] font-semibold text-[#344054]">
+                        {s.seller.storeName}
+                      </span>
+                      <span className="inline-flex items-center gap-1 text-[13px] font-medium text-[#5B45F5] bg-[#EEF0FF] px-2.5 py-0.5 rounded-full">
+                        <Warehouse className="h-3.5 w-3.5" />
+                        {s.warehouse.code}
+                      </span>
+                    </div>
+                    <p className="text-[13px] text-[#64748B] ms-num">
+                      {formatISTDateTime(s.createdAt)}
+                      {s.carrierRef ? ` · Carrier Ref: ${s.carrierRef}` : ""}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Badge status={s.status}>{s.status}</Badge>
+                    {s.status === "REQUESTED" && (
+                      <>
+                        <Button
+                          size="sm"
+                          loading={reviewMutation.isPending}
+                          onClick={() => reviewMutation.mutate({ id: s.id, decision: "APPROVED" })}
+                        >
+                          <CheckCircle2 className="h-3.5 w-3.5" /> Approve
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          loading={reviewMutation.isPending}
+                          onClick={() => reviewMutation.mutate({ id: s.id, decision: "REJECTED" })}
+                        >
+                          <XCircle className="h-3.5 w-3.5" /> Reject
+                        </Button>
+                      </>
+                    )}
+                    {["APPROVED", "IN_TRANSIT", "PARTIALLY_RECEIVED"].includes(s.status) && (
+                      <Button size="sm" onClick={() => openReceiveModal(s)}>
+                        <PackageCheck className="h-3.5 w-3.5" /> Receive & Inspect
+                      </Button>
+                    )}
+                    {s.status === "PARTIALLY_RECEIVED" && (
+                      <Button size="sm" variant="outline" onClick={() => setClosing(s)}>
+                        Complete Receiving
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-[12.5px] text-[#64748B] ms-num">
+                    <span>Receipt progress</span>
+                    <span className="font-semibold text-[#101828]">
+                      {totalReceived} / {totalExpected} units ({pct}%)
+                    </span>
+                  </div>
+                  <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-[#5B45F5] transition-all duration-300"
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="divide-y divide-[#E2E8F0] rounded-[12px] border border-[#E2E8F0] bg-[#F8FAFC]/60">
+                  {s.items.map((i) => {
+                    const remaining = i.expectedQty - i.receivedQty;
+                    return (
+                      <div
+                        key={i.id}
+                        className="p-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3"
+                      >
+                        <div>
+                          <p className="font-semibold text-[14.5px] text-[#101828]">
+                            {i.variant.product.name}
+                          </p>
+                          <p className="text-[13px] text-[#64748B] ms-num">
+                            {i.variant.title} · SKU: {i.variant.sku}
+                          </p>
+                        </div>
+                        <div className="grid grid-cols-5 gap-2 text-center ms-num">
+                          <div className="rounded-[8px] bg-white px-2 py-1.5 border border-[#E2E8F0]">
+                            <p className="text-[11px] text-[#64748B]">Expected</p>
+                            <p className="font-bold text-[14px] text-[#101828]">{i.expectedQty}</p>
+                          </div>
+                          <div className="rounded-[8px] bg-white px-2 py-1.5 border border-[#E2E8F0]">
+                            <p className="text-[11px] text-[#64748B]">Received</p>
+                            <p className="font-bold text-[14px] text-[#101828]">{i.receivedQty}</p>
+                          </div>
+                          <div className="rounded-[8px] bg-white px-2 py-1.5 border border-[#E2E8F0]">
+                            <p className="text-[11px] text-[#64748B]">Accepted</p>
+                            <p className="font-bold text-[14px] text-[#059669]">{i.acceptedQty}</p>
+                          </div>
+                          <div className="rounded-[8px] bg-white px-2 py-1.5 border border-[#E2E8F0]">
+                            <p className="text-[11px] text-[#64748B]">Damaged</p>
+                            <p className="font-bold text-[14px] text-[#DC2626]">{i.damagedQty}</p>
+                          </div>
+                          <div className="rounded-[8px] bg-white px-2 py-1.5 border border-[#E2E8F0]">
+                            <p className="text-[11px] text-[#64748B]">Remaining</p>
+                            <p className="font-bold text-[14px] text-[#5B45F5]">{remaining}</p>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })
+        )}
+      </PageTransition>
+
+      <Dialog
+        open={!!receiving}
+        onClose={() => setReceiving(null)}
+        title={`Receive & Inspect — ${receiving?.shipmentRef ?? ""}`}
+        subtitle="Record accepted sellable units and damaged quarantine units atomically"
+        maxWidth="max-w-xl"
+      >
         {receiving && (
           <div className="space-y-4">
             {receiving.items.map((item) => {
               const rem = item.expectedQty - item.receivedQty;
               const val = lineInputs[item.id] ?? { accepted: rem, damaged: 0 };
+              const entered = val.accepted + val.damaged;
+              const invalid = entered > rem || val.accepted < 0 || val.damaged < 0;
               return (
-                <div key={item.id} className="rounded-xl bg-slate-50 p-3 border border-slate-200 space-y-2 text-xs">
-                  <p className="font-semibold text-slate-900">
-                    {item.variant.product.name} ({item.variant.sku}) — Remaining: {rem}
-                  </p>
-                  <div className="grid grid-cols-2 gap-3">
+                <div
+                  key={item.id}
+                  className="rounded-[14px] bg-[#F8FAFC] p-4 border border-[#E2E8F0] space-y-3"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <p className="font-semibold text-[15px] text-[#101828]">
+                        {item.variant.product.name}
+                      </p>
+                      <p className="text-[13px] text-[#64748B] ms-num">
+                        SKU: {item.variant.sku} · Expected: {item.expectedQty} · Previously received:{" "}
+                        {item.receivedQty}
+                      </p>
+                    </div>
+                    <Badge tone={invalid ? "danger" : "info"}>Remaining: {rem}</Badge>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <Input
                       label="Accepted (Sellable)"
                       type="number"
@@ -226,6 +340,15 @@ export default function WarehouseInboundPage() {
                       }
                     />
                   </div>
+                  <p className="text-[12.5px] text-[#64748B] ms-num">
+                    Total being recorded: <strong className="text-[#101828]">{entered}</strong> /{" "}
+                    {rem} remaining
+                    {invalid && (
+                      <span className="text-[#DC2626] font-semibold ml-2">
+                        Exceeds remaining quantity
+                      </span>
+                    )}
+                  </p>
                 </div>
               );
             })}
@@ -233,17 +356,28 @@ export default function WarehouseInboundPage() {
               label="Inspection Notes (optional)"
               value={receiptNotes}
               onChange={(e) => setReceiptNotes(e.target.value)}
+              placeholder="Condition notes, seal number, or carton count"
             />
-            <Button className="w-full" loading={receiveMutation.isPending} onClick={() => receiveMutation.mutate()}>
+            <Button
+              className="w-full"
+              size="lg"
+              loading={receiveMutation.isPending}
+              onClick={() => receiveMutation.mutate()}
+            >
               Confirm Stock Receipt
             </Button>
           </div>
         )}
       </Dialog>
 
-      <Dialog open={!!closing} onClose={() => setClosing(null)} title="Complete Partial Shipment">
-        <div className="space-y-3">
-          <p className="text-xs text-slate-600">
+      <Dialog
+        open={!!closing}
+        onClose={() => setClosing(null)}
+        title="Complete Partial Shipment"
+        subtitle="Close remaining open units as missing with a discrepancy reason"
+      >
+        <div className="space-y-4">
+          <p className="text-[14px] text-[#64748B]">
             Unreceived units will be recorded as missing. Enter a discrepancy reason.
           </p>
           <Input
@@ -252,7 +386,12 @@ export default function WarehouseInboundPage() {
             onChange={(e) => setCloseReason(e.target.value)}
             placeholder="e.g., 5 units short-shipped by carrier"
           />
-          <Button className="w-full" loading={completeMutation.isPending} onClick={() => completeMutation.mutate()}>
+          <Button
+            className="w-full"
+            size="lg"
+            loading={completeMutation.isPending}
+            onClick={() => completeMutation.mutate()}
+          >
             Close Receiving
           </Button>
         </div>
