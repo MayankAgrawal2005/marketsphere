@@ -1,0 +1,62 @@
+import dotenv from "dotenv";
+import { z } from "zod";
+
+dotenv.config();
+
+const envSchema = z.object({
+  NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
+  PORT: z.coerce.number().int().positive().default(4000),
+  API_PUBLIC_URL: z.string().url().default("http://localhost:4000"),
+  FRONTEND_URL: z.string().url().default("http://localhost:3000"),
+
+  DATABASE_URL: z.string().min(1),
+  DIRECT_URL: z.string().optional(),
+  DATABASE_CA_CERT_PATH: z.string().optional(),
+  TEST_DATABASE_URL: z.string().optional(),
+
+  REDIS_URL: z.string().default("redis://localhost:6379"),
+
+  JWT_ACCESS_SECRET: z
+    .string()
+    .min(16)
+    .default("dev-only-access-secret-change-in-production"),
+  JWT_ACCESS_EXPIRES_IN: z.string().default("15m"),
+  JWT_REFRESH_SECRET: z
+    .string()
+    .min(16)
+    .default("dev-only-refresh-secret-change-in-production"),
+  REFRESH_TOKEN_EXPIRES_DAYS: z.coerce.number().int().positive().default(7),
+  COOKIE_SECURE: z
+    .string()
+    .optional()
+    .transform((val) => val === "true"),
+
+  SUPABASE_URL: z.string().optional(),
+  SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),
+  SUPABASE_STORAGE_BUCKET: z.string().default("catalog-images"),
+  STORAGE_PROVIDER: z.enum(["local", "supabase"]).default("local"),
+
+  RESERVATION_EXPIRY_MINUTES: z.coerce.number().int().positive().default(15),
+  RETURN_WINDOW_DAYS: z.coerce.number().int().positive().default(7),
+  DEFAULT_COMMISSION_BPS: z.coerce.number().int().nonnegative().max(5000).default(1000),
+
+  PAYMENT_PROVIDER: z.enum(["simulator", "stripe_sandbox"]).default("simulator"),
+  STRIPE_SECRET_KEY: z.string().optional(),
+  STRIPE_WEBHOOK_SECRET: z.string().optional(),
+  SHIPPING_PROVIDER: z.enum(["internal", "easypost_sandbox"]).default("internal"),
+});
+
+export type AppEnv = z.infer<typeof envSchema>;
+
+let cachedEnv: AppEnv | null = null;
+
+export function getEnv(): AppEnv {
+  if (cachedEnv) return cachedEnv;
+  const parsed = envSchema.safeParse(process.env);
+  if (!parsed.success) {
+    console.error("Invalid environment configuration:", parsed.error.flatten().fieldErrors);
+    throw new Error("Invalid environment configuration");
+  }
+  cachedEnv = parsed.data;
+  return cachedEnv;
+}
