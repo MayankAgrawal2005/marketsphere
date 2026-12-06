@@ -12,9 +12,19 @@ const app = createApp();
 // Initialize optional Redis connection
 getRedis();
 
-const server = app.listen(env.PORT, () => {
+const server = app.listen(env.PORT, "0.0.0.0", () => {
   logger.info({ port: env.PORT, env: env.NODE_ENV }, "MarketSphere API server listening");
 });
+
+// Startup recovery sweep (handles Render Free wake-up recovery)
+setTimeout(() => {
+  void runReservationExpirySweep().catch((err) => {
+    logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Startup reservation sweep error");
+  });
+  void processPendingOutboxEvents(20).catch((err) => {
+    logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Startup outbox sweep error");
+  });
+}, 2_000).unref();
 
 // Background sweepers (reservation expiry & durable outbox)
 const sweepInterval = setInterval(() => {

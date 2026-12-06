@@ -32,6 +32,33 @@ async function runMaintenanceCycle() {
 
 async function main() {
   const env = getEnv();
+  const isUpstashCloud = env.REDIS_URL.startsWith("rediss://");
+  const useBullMq = process.env.USE_BULLMQ === "true" || !isUpstashCloud;
+
+  if (!useBullMq) {
+    // Cloud Free-Tier Mode: bounded PostgreSQL outbox + reservation sweep without continuous Redis polling
+    const intervalMs = Number(process.env.CLOUD_MAINTENANCE_INTERVAL_MS || 120_000);
+    logger.info({ intervalMs, mode: "cloud-outbox" }, "MarketSphere background worker started (cloud outbox mode)");
+    void runMaintenanceCycle().catch((err) => {
+      logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Initial maintenance cycle warning");
+    });
+    const timer = setInterval(() => {
+      void runMaintenanceCycle().catch((err) => {
+        logger.warn({ err: err instanceof Error ? err.message : String(err) }, "Cloud maintenance cycle error");
+      });
+    }, intervalMs);
+
+    const shutdownCloud = async (signal: string) => {
+      logger.info({ signal }, "Shutting down MarketSphere cloud worker gracefully");
+      clearInterval(timer);
+      await prisma.$disconnect();
+      process.exit(0);
+    };
+    process.on("SIGTERM", () => void shutdownCloud("SIGTERM"));
+    process.on("SIGINT", () => void shutdownCloud("SIGINT"));
+    return;
+  }
+
   const connection = { url: env.REDIS_URL };
 
   const queue = new Queue(QUEUE_NAME, { connection });

@@ -10,13 +10,15 @@ export function getRedis(): Redis | null {
 
   const env = getEnv();
   try {
+    const useTls = env.REDIS_URL.startsWith("rediss://");
     redisClient = new Redis(env.REDIS_URL, {
       maxRetriesPerRequest: 1,
       enableReadyCheck: true,
       lazyConnect: true,
+      ...(useTls ? { tls: { rejectUnauthorized: true } } : {}),
       retryStrategy(times: number) {
         if (times > 3) return null;
-        return Math.min(times * 200, 1000);
+        return Math.min(times * 250, 1500);
       },
     });
 
