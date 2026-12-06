@@ -44,22 +44,29 @@ Use the `SEED_PASSWORD` value configured in your local `apps/api/.env` for all s
 
 1. **Seller Onboarding & Admin Approval**:
    - Register a new seller at `/register?role=seller`.
-   - Sign in as `admin@marketsphere.test`, open `/admin/sellers`, and click **Approve**.
-2. **Seller Catalog & Bulk CSV Import**:
-   - Sign in as the approved seller (`amit@marketsphere.test` or your new seller).
-   - Open `/seller/products` to create a product, upload a JPEG/PNG/WebP photo, and verify it appears on `/products`.
-   - Open `/seller/imports`, download the CSV template, upload a CSV with both valid and invalid rows, inspect row-level errors, and confirm import.
-3. **Customer Browse, Recommendations, Cart & Razorpay Test Checkout**:
-   - Browse `/`, `/products`, and `/products/<slug>`. Observe **Recommended for You** and **You May Also Like** update after viewing/carting items.
-   - Add items from multiple sellers to `/cart`, apply coupon `WELCOME10` (orders ≥ ₹999), select/add a delivery address, and click **Confirm & Proceed to Payment**.
-   - Complete the **Razorpay Test Checkout** using Razorpay's test UPI (`success@razorpay`) or test card. Verify the order transitions to `CONFIRMED` on `/account/orders/<id>`.
-4. **Warehouse Fulfillment & EasyPost/Internal Tracking**:
-   - Sign in as `warehouse@marketsphere.test`, open `/warehouse`, click **Claim & Create Shipment**, and advance through `PICKED` → `PACKED` → `DISPATCHED` → `DELIVERED`.
-   - Verify the tracking number and timeline appear on the customer's `/account/orders/<id>`.
-5. **Customer Review, Return, Support Approval, Refund & Seller Settlement**:
-   - As the customer on `/account/orders/<id>`, submit a **Verified Review** and a **Return Request**.
-   - Sign in as `support@marketsphere.test` on `/support`, approve the return request, and claim/reply to a support ticket.
-   - Sign in as `admin@marketsphere.test` on `/admin/settlements` and click **Process Simulated Settlement Batch**. Verify the seller's `/seller/settlements` statement reflects the settled batch.
+   - Sign in as `admin@marketsphere.test`, open **Admin Console → Sellers & Applications** (`/admin/sellers`), and click **Approve**.
+2. **Seller Product Creation (0 Initial Stock) & Bulk CSV Import**:
+   - Sign in as the approved seller. Notice the dedicated **Seller Center** sidebar (no customer cart or shopping nav).
+   - Open **Products & SKUs** (`/seller/products`), create a product with brand, category, variants, and upload images. Newly created products begin with **0 available stock**.
+   - Open **Bulk CSV Import** (`/seller/imports`) to preview and confirm a CSV import, and **Promotions** (`/seller/promotions`) to create a store coupon.
+3. **Inbound Stock Shipment & Warehouse Receiving**:
+   - In **Seller Center → Stock Shipments** (`/seller/shipments`), click **Send Stock to Warehouse**, select an active warehouse, SKU, and quantity (e.g. 20 units). Inventory remains 0 until received.
+   - Sign in as `warehouse@marketsphere.test` in **Warehouse Workspace** (`/warehouse/inbound`), **Approve** the shipment.
+   - Back in Seller Center (`/seller/shipments`), enter a carrier reference and click **Mark Dispatched**.
+   - In Warehouse Workspace (`/warehouse/inbound`), click **Receive & Inspect**, enter accepted (e.g. 18) and damaged (e.g. 2) quantities, and confirm. Verify accepted units appear in **Inventory** (`/seller/inventory` and `/warehouse/inventory`) and on the public storefront!
+4. **Customer Browse, Recommendations, Cart & Razorpay Test Checkout**:
+   - Sign in as `rahul@marketsphere.test` (or a newly registered real-email customer).
+   - Verify **Recommended for You** on `/` and **You May Also Like** on `/products/<slug>`.
+   - Add items to `/cart`, apply coupon `WELCOME10` (orders ≥ ₹999), select/add an address on `/account/addresses`, and complete **Razorpay Test Checkout** on `/checkout`.
+   - Verify non-customer roles (`SELLER`, `WAREHOUSE_OPERATOR`, `SUPPORT_AGENT`, `MARKETPLACE_ADMIN`) are blocked from `/cart` and `/checkout`.
+5. **Warehouse Fulfillment & EasyPost/Internal Tracking**:
+   - In **Warehouse Workspace → Fulfillment & Shipments** (`/warehouse/fulfillment`), click **Claim & Create Shipment**, then advance through `PICKED` → `PACKED` → `DISPATCHED` → `DELIVERED`.
+   - Verify the tracking timeline on the customer's `/account/orders/<id>`.
+6. **Customer Review, Return, Support Approval, Refund & Seller Settlement**:
+   - On `/account/orders/<id>`, submit a **Verified Review** and a **Return Request**.
+   - Sign in as `support@marketsphere.test` in **Support Workspace** (`/support`), claim tickets, test **Internal Note** vs customer reply, and **Approve** the return request.
+   - In **Warehouse Workspace → Return Inspection** (`/warehouse/returns`), inspect the returned item (restockable vs damaged).
+   - In **Support Workspace** (`/support`), click **Issue Refund**, and in **Admin Console → Commissions & Settlements** (`/admin/settlements`), click **Process Simulated Settlement Batch**.
 
 ## 4. Known Limitations & External Webhooks
 
