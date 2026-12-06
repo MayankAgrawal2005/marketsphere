@@ -16,10 +16,10 @@ export function Pagination({
   if (totalPages <= 1) return null;
 
   return (
-    <div className="flex items-center justify-between pt-4 border-t border-slate-200">
-      <p className="text-sm text-slate-600">
-        Page <span className="font-medium text-slate-900">{page}</span> of{" "}
-        <span className="font-medium text-slate-900">{totalPages}</span>
+    <div className="flex items-center justify-between pt-4 border-t border-[#E2E8F0]">
+      <p className="text-[14px] text-[#64748B] ms-num">
+        Page <span className="font-semibold text-[#101828]">{page}</span> of{" "}
+        <span className="font-semibold text-[#101828]">{totalPages}</span>
       </p>
       <div className="flex items-center gap-2">
         <Button

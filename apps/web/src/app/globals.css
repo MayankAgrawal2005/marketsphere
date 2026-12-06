@@ -1,18 +1,130 @@
 @import "tailwindcss";
 
+@theme inline {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-heading: var(--font-jakarta), var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --color-brand: #5b45f5;
+  --color-brand-dark: #4338ca;
+  --color-brand-light: #eef0ff;
+}
+
 :root {
-  --ms-bg: #f8fafc;
+  --ms-primary: #5b45f5;
+  --ms-primary-dark: #4338ca;
+  --ms-primary-light: #eef0ff;
+  --ms-bg: #f5f7fb;
   --ms-surface: #ffffff;
-  --ms-text: #0f172a;
-  --ms-muted: #475569;
+  --ms-heading: #101828;
+  --ms-body: #344054;
+  --ms-secondary: #64748b;
   --ms-border: #e2e8f0;
-  --ms-primary: #4f46e5;
-  --ms-primary-hover: #4338ca;
+  --ms-success: #059669;
+  --ms-warning: #d97706;
+  --ms-danger: #dc2626;
+  --ms-shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --ms-shadow-md: 0 4px 12px -2px rgba(16, 24, 40, 0.06), 0 2px 6px -1px rgba(16, 24, 40, 0.04);
+  --ms-shadow-lg: 0 12px 32px -4px rgba(16, 24, 40, 0.08), 0 4px 12px -2px rgba(16, 24, 40, 0.04);
+}
+
+html {
+  scroll-behavior: smooth;
 }
 
 body {
   background-color: var(--ms-bg);
-  color: var(--ms-text);
-  font-family: var(--font-inter), ui-sans-serif, system-ui, -apple-system, sans-serif;
+  background-image:
+    radial-gradient(at 0% 0%, rgba(91, 69, 245, 0.045) 0px, transparent 50%),
+    radial-gradient(at 100% 0%, rgba(14, 165, 233, 0.035) 0px, transparent 45%);
+  color: var(--ms-body);
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+h3,
+h4,
+.font-heading {
+  font-family: var(--font-heading);
+  color: var(--ms-heading);
+  letter-spacing: -0.015em;
+}
+
+/* Selective subtle glassmorphism with solid fallback */
+.ms-glass {
+  background-color: #ffffff;
+  border-color: var(--ms-border);
+}
+
+@supports (backdrop-filter: blur(12px)) {
+  .ms-glass {
+    background-color: rgba(255, 255, 255, 0.84);
+    backdrop-filter: blur(14px) saturate(150%);
+    -webkit-backdrop-filter: blur(14px) saturate(150%);
+  }
+}
+
+.ms-glass-card {
+  background-color: #ffffff;
+  border: 1px solid rgba(226, 232, 240, 0.9);
+  box-shadow: var(--ms-shadow-sm);
+}
+
+@supports (backdrop-filter: blur(10px)) {
+  .ms-glass-card {
+    background-color: rgba(255, 255, 255, 0.88);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+  }
+}
+
+.ms-card {
+  background-color: var(--ms-surface);
+  border: 1px solid var(--ms-border);
+  border-radius: 16px;
+  box-shadow: var(--ms-shadow-sm);
+}
+
+.ms-card-premium {
+  background-color: var(--ms-surface);
+  border: 1px solid var(--ms-border);
+  border-radius: 20px;
+  box-shadow: var(--ms-shadow-md);
+}
+
+.ms-num {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes ms-shimmer {
+  0% {
+    background-position: -200% 0;
+  }
+  100% {
+    background-position: 200% 0;
+  }
+}
+
+.ms-shimmer {
+  background: linear-gradient(90deg, #e2e8f0 25%, #f1f5f9 50%, #e2e8f0 75%);
+  background-size: 200% 100%;
+  animation: ms-shimmer 1.6s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  .ms-shimmer {
+    animation: none;
+  }
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
 }
