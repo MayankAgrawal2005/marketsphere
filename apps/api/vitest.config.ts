@@ -21,6 +21,9 @@ export default defineConfig({
       NODE_ENV: "test",
       DATABASE_URL: testDbUrl,
       DIRECT_URL: testDbUrl,
+      PAYMENT_PROVIDER: "simulator",
+      SHIPPING_PROVIDER: "internal",
+      EMAIL_PROVIDER: "console",
     },
   },
 });

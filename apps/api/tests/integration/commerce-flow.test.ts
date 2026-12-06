@@ -17,6 +17,8 @@ let dbReady = false;
 async function resetTestDatabase() {
   await prisma.$executeRawUnsafe(`
     TRUNCATE TABLE
+      "BulkImportJob",
+      "ShippingWebhookEvent",
       "EmailDeliveryLog",
       "UserActivitySignal",
       "OutboxEvent",
