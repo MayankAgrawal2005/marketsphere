@@ -1,159 +1,87 @@
 "use client";
 
 import React from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/api";
 import { PortalShell, WAREHOUSE_NAV } from "@/components/ui/PortalShell";
-import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
-import { useToast } from "@/components/ui/Toast";
 
-export default function WarehousePortalPage() {
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
-
-  const { data: whData } = useQuery({
-    queryKey: ["warehouses"],
-    queryFn: () => apiRequest<{ warehouses: { id: string; code: string; name: string }[] }>("/warehouses"),
-  });
-
-  const { data: queueData } = useQuery({
-    queryKey: ["shipping", "queue"],
+export default function WarehouseOverviewPage() {
+  const { data } = useQuery({
+    queryKey: ["warehouse", "overview"],
     queryFn: () =>
       apiRequest<{
-        queue: {
-          id: string;
-          status: string;
-          order: { orderNumber: string };
-          seller: { storeName: string };
-          items: { id: string; productNameSnapshot: string; quantity: number; shippedQuantity: number; cancelledQuantity: number }[];
-        }[];
-      }>("/shipping/queue"),
+        metrics: {
+          pendingInbound: number;
+          awaitingReceipt: number;
+          lowStockSkus: number;
+          totalReservedUnits: number;
+          awaitingPick: number;
+          awaitingPack: number;
+          awaitingDispatch: number;
+          pendingReturns: number;
+        };
+      }>("/reports/warehouse/overview"),
   });
 
-  const { data: shipData } = useQuery({
-    queryKey: ["shipping", "list"],
-    queryFn: () =>
-      apiRequest<{
-        shipments: {
-          id: string;
-          trackingNumber: string;
-          status: string;
-          warehouse: { code: string; name: string };
-          sellerOrderGroup: { order: { orderNumber: string } };
-        }[];
-      }>("/shipping"),
-  });
-
-  const claimMutation = useMutation({
-    mutationFn: (group: {
-      id: string;
-      items: { id: string; quantity: number; shippedQuantity: number; cancelledQuantity: number }[];
-    }) =>
-      apiRequest("/shipping", {
-        method: "POST",
-        body: JSON.stringify({
-          sellerOrderGroupId: group.id,
-          warehouseId: whData!.warehouses[0]!.id,
-          items: group.items
-            .map((i) => ({
-              orderItemId: i.id,
-              quantity: i.quantity - i.cancelledQuantity - i.shippedQuantity,
-            }))
-            .filter((i) => i.quantity > 0),
-        }),
-      }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["shipping"] });
-      toast("Fulfillment claimed and shipment created.", "success");
-    },
-    onError: (err) => toast(err instanceof Error ? err.message : "Could not claim shipment.", "error"),
-  });
-
-  const advanceMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) =>
-      apiRequest(`/shipping/${id}/advance`, {
-        method: "POST",
-        body: JSON.stringify({ status }),
-      }),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["shipping"] });
-      toast("Shipment status updated.", "success");
-    },
-  });
-
-  const nextStep: Record<string, string | null> = {
-    CLAIMED: "PICKED",
-    PICKED: "PACKED",
-    PACKED: "DISPATCHED",
-    DISPATCHED: "DELIVERED",
-    IN_TRANSIT: "DELIVERED",
-  };
+  const m = data?.metrics;
 
   return (
     <PortalShell
-      title="Warehouse Operations"
-      subtitle="Fulfillment queue, pick/pack, and dispatch"
+      title="Warehouse Overview"
+      subtitle="Inbound stock, inventory health, and order fulfillment"
       allowedRoles={["WAREHOUSE_OPERATOR", "MARKETPLACE_ADMIN"]}
       navItems={WAREHOUSE_NAV}
     >
-      <div className="space-y-8">
-        <div className="space-y-3">
-          <h2 className="text-lg font-bold text-slate-900">Fulfillment Queue</h2>
-          {(queueData?.queue.length ?? 0) === 0 ? (
-            <p className="text-sm text-slate-500">No pending items in fulfillment queue.</p>
-          ) : (
-            queueData!.queue.map((g) => (
-              <div key={g.id} className="rounded-2xl bg-white p-5 border border-slate-200 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <p className="font-bold text-slate-900">
-                    {g.order.orderNumber} · {g.seller.storeName}
-                  </p>
-                  <p className="text-sm text-slate-600">
-                    {g.items.map((i) => `${i.productNameSnapshot} (${i.quantity - i.shippedQuantity} to ship)`).join(", ")}
-                  </p>
-                </div>
-                <Button
-                  size="sm"
-                  disabled={!whData?.warehouses.length}
-                  onClick={() => claimMutation.mutate(g)}
-                >
-                  Claim & Create Shipment
-                </Button>
-              </div>
-            ))
-          )}
+      <div className="space-y-6">
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+          <div className="rounded-2xl bg-white p-5 border border-slate-200">
+            <p className="text-xs text-slate-500">Pending Inbound Requests</p>
+            <p className="text-2xl font-bold text-indigo-700 mt-1">{m?.pendingInbound ?? 0}</p>
+          </div>
+          <div className="rounded-2xl bg-white p-5 border border-slate-200">
+            <p className="text-xs text-slate-500">Shipments Awaiting Receipt</p>
+            <p className="text-2xl font-bold text-slate-900 mt-1">{m?.awaitingReceipt ?? 0}</p>
+          </div>
+          <div className="rounded-2xl bg-white p-5 border border-slate-200">
+            <p className="text-xs text-slate-500">Low-Stock SKUs</p>
+            <p className="text-2xl font-bold text-amber-600 mt-1">{m?.lowStockSkus ?? 0}</p>
+          </div>
+          <div className="rounded-2xl bg-white p-5 border border-slate-200">
+            <p className="text-xs text-slate-500">Reserved Units</p>
+            <p className="text-2xl font-bold text-slate-900 mt-1">{m?.totalReservedUnits ?? 0}</p>
+          </div>
+          <div className="rounded-2xl bg-white p-5 border border-slate-200">
+            <p className="text-xs text-slate-500">Awaiting Pick</p>
+            <p className="text-2xl font-bold text-slate-900 mt-1">{m?.awaitingPick ?? 0}</p>
+          </div>
+          <div className="rounded-2xl bg-white p-5 border border-slate-200">
+            <p className="text-xs text-slate-500">Awaiting Pack</p>
+            <p className="text-2xl font-bold text-slate-900 mt-1">{m?.awaitingPack ?? 0}</p>
+          </div>
+          <div className="rounded-2xl bg-white p-5 border border-slate-200">
+            <p className="text-xs text-slate-500">Awaiting Dispatch</p>
+            <p className="text-2xl font-bold text-slate-900 mt-1">{m?.awaitingDispatch ?? 0}</p>
+          </div>
+          <div className="rounded-2xl bg-white p-5 border border-slate-200">
+            <p className="text-xs text-slate-500">Pending Return Inspections</p>
+            <p className="text-2xl font-bold text-rose-600 mt-1">{m?.pendingReturns ?? 0}</p>
+          </div>
         </div>
 
-        <div className="space-y-3">
-          <h2 className="text-lg font-bold text-slate-900">Active Shipments</h2>
-          {(shipData?.shipments ?? []).map((s) => {
-            const next = nextStep[s.status];
-            return (
-              <div key={s.id} className="rounded-2xl bg-white p-5 border border-slate-200 flex flex-wrap items-center justify-between gap-4">
-                <div>
-                  <p className="font-bold text-slate-900">
-                    {s.trackingNumber} — {s.sellerOrderGroup.order.orderNumber}
-                  </p>
-                  <p className="text-xs text-slate-500">
-                    Warehouse: {s.warehouse.name} ({s.warehouse.code})
-                  </p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <Badge status={s.status}>{s.status}</Badge>
-                  {next && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => advanceMutation.mutate({ id: s.id, status: next })}
-                    >
-                      Mark {next}
-                    </Button>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+        <div className="rounded-2xl bg-white p-6 border border-slate-200 flex flex-wrap gap-3">
+          <Link href="/warehouse/inbound" className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-medium">
+            Review Incoming Stock
+          </Link>
+          <Link href="/warehouse/fulfillment" className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700">
+            Open Fulfillment Queue
+          </Link>
+          <Link href="/warehouse/inventory" className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700">
+            Manage Inventory
+          </Link>
+          <Link href="/warehouse/returns" className="px-4 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-700">
+            Inspect Returns
+          </Link>
         </div>
       </div>
     </PortalShell>

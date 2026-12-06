@@ -8,6 +8,7 @@ import { ShieldCheck, MapPin, Tag, CreditCard } from "lucide-react";
 import { formatINR } from "@marketsphere/shared";
 import { apiRequest } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
+import { getRoleHomePath } from "@/components/ui/PortalShell";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { useToast } from "@/components/ui/Toast";
@@ -180,6 +181,20 @@ export default function CheckoutPage() {
         <p className="text-sm text-slate-600">Your cart items will be preserved when you sign in.</p>
         <Link href="/login">
           <Button size="lg">Sign in to Continue</Button>
+        </Link>
+      </div>
+    );
+  }
+
+  if (user.role !== "CUSTOMER") {
+    return (
+      <div className="mx-auto max-w-md px-4 py-16 text-center space-y-4">
+        <h1 className="text-xl font-bold text-slate-900">Customer Checkout Only</h1>
+        <p className="text-sm text-slate-600">
+          Operational and seller accounts cannot place customer orders.
+        </p>
+        <Link href={getRoleHomePath(user.role)}>
+          <Button>Return to Your Workspace</Button>
         </Link>
       </div>
     );

@@ -14,6 +14,8 @@ import {
   Headphones,
   ShieldCheck,
   Package,
+  Bell,
+  ChevronDown,
   Menu,
   X,
 } from "lucide-react";
@@ -25,14 +27,33 @@ export function Navbar() {
   const router = useRouter();
   const [search, setSearch] = useState("");
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [catOpen, setCatOpen] = useState(false);
+
+  const isCustomerOrGuest = !user || user.role === "CUSTOMER";
+
+  const { data: catData } = useQuery({
+    queryKey: ["categories"],
+    queryFn: () => apiRequest<{ categories: { id: string; name: string; slug: string }[] }>("/categories"),
+    staleTime: 60_000,
+  });
 
   const { data: cartData } = useQuery({
     queryKey: ["cart"],
     queryFn: () => apiRequest<{ items: { quantity: number }[] }>("/cart"),
+    enabled: isCustomerOrGuest,
     staleTime: 10_000,
   });
 
-  const cartCount = (cartData?.items ?? []).reduce((s, i) => s + i.quantity, 0);
+  const { data: notifData } = useQuery({
+    queryKey: ["notifications", "me"],
+    queryFn: () => apiRequest<{ notifications: { id: string; readAt: string | null }[] }>("/users/me/notifications"),
+    enabled: !!user && user.role === "CUSTOMER",
+  });
+
+  const cartCount = isCustomerOrGuest
+    ? (cartData?.items ?? []).reduce((s, i) => s + i.quantity, 0)
+    : 0;
+  const unreadCount = (notifData?.notifications ?? []).filter((n) => !n.readAt).length;
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
@@ -42,11 +63,11 @@ export function Navbar() {
 
   const portalLink =
     user?.role === "SELLER"
-      ? { href: "/seller", label: "Seller Portal", icon: Store }
+      ? { href: "/seller", label: "Seller Center", icon: Store }
       : user?.role === "WAREHOUSE_OPERATOR"
-      ? { href: "/warehouse", label: "Warehouse", icon: Warehouse }
+      ? { href: "/warehouse", label: "Warehouse Workspace", icon: Warehouse }
       : user?.role === "SUPPORT_AGENT"
-      ? { href: "/support", label: "Support Desk", icon: Headphones }
+      ? { href: "/support", label: "Support Workspace", icon: Headphones }
       : user?.role === "MARKETPLACE_ADMIN"
       ? { href: "/admin", label: "Admin Console", icon: ShieldCheck }
       : null;
@@ -66,6 +87,32 @@ export function Navbar() {
             <Link href="/products" className="hover:text-indigo-600 transition-colors">
               Shop
             </Link>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setCatOpen((v) => !v)}
+                className="inline-flex items-center gap-1 hover:text-indigo-600 transition-colors cursor-pointer"
+              >
+                Categories <ChevronDown className="h-3.5 w-3.5" />
+              </button>
+              {catOpen && (
+                <div
+                  onMouseLeave={() => setCatOpen(false)}
+                  className="absolute left-0 mt-2 w-56 rounded-xl border border-slate-200 bg-white p-2 shadow-lg z-50"
+                >
+                  {(catData?.categories ?? []).map((c) => (
+                    <Link
+                      key={c.id}
+                      href={`/products?category=${c.slug}`}
+                      onClick={() => setCatOpen(false)}
+                      className="block rounded-lg px-3 py-1.5 text-sm text-slate-700 hover:bg-indigo-50 hover:text-indigo-700"
+                    >
+                      {c.name}
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </div>
             <Link href="/sellers" className="hover:text-indigo-600 transition-colors">
               Sellers
             </Link>
@@ -89,40 +136,56 @@ export function Navbar() {
           />
         </form>
 
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
           {portalLink && (
             <Link
               href={portalLink.href}
-              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-50 text-indigo-700 text-sm font-medium hover:bg-indigo-100 transition-colors"
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 text-white text-sm font-medium hover:bg-indigo-700 transition-colors"
             >
               <portalLink.icon className="h-4 w-4" />
               {portalLink.label}
             </Link>
           )}
 
-          <Link
-            href="/cart"
-            className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100 transition-colors"
-            aria-label="Shopping cart"
-          >
-            <ShoppingCart className="h-5 w-5" />
-            <span className="hidden sm:inline">Cart</span>
-            {cartCount > 0 && (
-              <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-indigo-600 px-1.5 text-xs font-semibold text-white">
-                {cartCount}
-              </span>
-            )}
-          </Link>
+          {isCustomerOrGuest && (
+            <Link
+              href="/cart"
+              className="relative inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100 transition-colors"
+              aria-label="Shopping cart"
+            >
+              <ShoppingCart className="h-5 w-5" />
+              <span className="hidden sm:inline">Cart</span>
+              {cartCount > 0 && (
+                <span className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-indigo-600 px-1.5 text-xs font-semibold text-white">
+                  {cartCount}
+                </span>
+              )}
+            </Link>
+          )}
 
           {user ? (
             <div className="hidden md:flex items-center gap-2">
-              <Link
-                href="/account"
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100"
-              >
-                <Package className="h-4 w-4" />
-                <span>{user.fullName.split(" ")[0]}</span>
-              </Link>
+              {user.role === "CUSTOMER" && (
+                <>
+                  <Link
+                    href="/account/notifications"
+                    className="relative p-2 rounded-lg text-slate-600 hover:bg-slate-100"
+                    title="Notifications"
+                  >
+                    <Bell className="h-4 w-4" />
+                    {unreadCount > 0 && (
+                      <span className="absolute top-1 right-1 h-2 w-2 rounded-full bg-indigo-600" />
+                    )}
+                  </Link>
+                  <Link
+                    href="/account"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium text-slate-700 hover:bg-slate-100"
+                  >
+                    <Package className="h-4 w-4" />
+                    <span>Orders & Account</span>
+                  </Link>
+                </>
+              )}
               <button
                 type="button"
                 onClick={() => void logout().then(() => router.push("/"))}
@@ -176,9 +239,11 @@ export function Navbar() {
           )}
           {user ? (
             <>
-              <Link href="/account" onClick={() => setMobileOpen(false)} className="block py-1.5 font-medium text-slate-700">
-                My Account & Orders
-              </Link>
+              {user.role === "CUSTOMER" && (
+                <Link href="/account" onClick={() => setMobileOpen(false)} className="block py-1.5 font-medium text-slate-700">
+                  My Account & Orders
+                </Link>
+              )}
               <button
                 type="button"
                 onClick={() => {

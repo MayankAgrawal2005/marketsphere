@@ -6,6 +6,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Trash2, ShoppingBag, ArrowRight } from "lucide-react";
 import { formatINR } from "@marketsphere/shared";
 import { apiRequest, resolveImageUrl } from "@/lib/api";
+import { useAuth } from "@/lib/auth-context";
+import { getRoleHomePath } from "@/components/ui/PortalShell";
 import { Button } from "@/components/ui/Button";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { useToast } from "@/components/ui/Toast";
@@ -34,8 +36,23 @@ interface CartResponse {
 }
 
 export default function CartPage() {
+  const { user } = useAuth();
   const queryClient = useQueryClient();
   const { toast } = useToast();
+
+  if (user && user.role !== "CUSTOMER") {
+    return (
+      <div className="mx-auto max-w-md px-4 py-16 text-center space-y-4">
+        <h1 className="text-xl font-bold text-slate-900">Customer Cart Unavailable</h1>
+        <p className="text-sm text-slate-600">
+          Shopping cart and checkout are available for customer accounts only.
+        </p>
+        <Link href={getRoleHomePath(user.role)}>
+          <Button>Return to Your Workspace</Button>
+        </Link>
+      </div>
+    );
+  }
 
   const { data, isLoading } = useQuery({
     queryKey: ["cart"],
