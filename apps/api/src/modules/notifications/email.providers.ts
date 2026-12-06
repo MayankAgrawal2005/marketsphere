@@ -22,6 +22,13 @@ export class BrevoHttpsEmailProvider implements IEmailProvider {
     if (!env.BREVO_API_KEY) {
       return { ok: false, details: "BREVO_API_KEY is not configured." };
     }
+    const sender = parseSender(env.EMAIL_FROM);
+    if (!sender.email || sender.email.endsWith(".local") || sender.email.endsWith(".test")) {
+      return {
+        ok: false,
+        details: `EMAIL_FROM (${sender.email || "empty"}) must be a verified non-.local/.test sender address for Brevo delivery.`,
+      };
+    }
     const res = await fetch("https://api.brevo.com/v3/account", {
       method: "GET",
       headers: { "api-key": env.BREVO_API_KEY, Accept: "application/json" },

@@ -57,7 +57,9 @@ const envSchema = z.object({
   INTERNAL_SERVICE_SECRET: z.string().default("dev-internal-service-secret"),
 
   EMAIL_PROVIDER: z.enum(["console", "smtp", "mailpit", "brevo"]).default("console"),
-  EMAIL_FROM: z.string().default("MarketSphere <no-reply@marketsphere.local>"),
+  EMAIL_FROM: z.string().optional(),
+  EMAIL_FROM_NAME: z.string().optional(),
+  EMAIL_FROM_ADDRESS: z.string().optional(),
   SMTP_HOST: z.string().optional(),
   SMTP_PORT: z.coerce.number().int().positive().default(587),
   SMTP_SECURE: z
@@ -71,7 +73,7 @@ const envSchema = z.object({
   MAILPIT_PORT: z.coerce.number().int().positive().default(1025),
 });
 
-export type AppEnv = z.infer<typeof envSchema>;
+export type AppEnv = Omit<z.infer<typeof envSchema>, "EMAIL_FROM"> & { EMAIL_FROM: string };
 
 let cachedEnv: AppEnv | null = null;
 
@@ -82,6 +84,16 @@ export function getEnv(): AppEnv {
     console.error("Invalid environment configuration:", parsed.error.flatten().fieldErrors);
     throw new Error("Invalid environment configuration");
   }
-  cachedEnv = parsed.data;
+  const raw = parsed.data;
+  const resolvedEmailFrom =
+    raw.EMAIL_FROM?.trim() ||
+    (raw.EMAIL_FROM_ADDRESS?.trim()
+      ? `${raw.EMAIL_FROM_NAME?.trim() || "MarketSphere"} <${raw.EMAIL_FROM_ADDRESS.trim()}>`
+      : "MarketSphere <no-reply@marketsphere.local>");
+
+  cachedEnv = {
+    ...raw,
+    EMAIL_FROM: resolvedEmailFrom,
+  };
   return cachedEnv;
 }
