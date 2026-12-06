@@ -36,7 +36,7 @@ interface OrderDetail {
   };
   refunds?: { id: string; amountPaise: number; status: string; createdAt?: string }[];
   returnRequests?: { id: string; status: string; reason: string; createdAt: string }[];
-  statusHistory?: { id: string; status: string; note?: string | null; createdAt: string }[];
+  statusHistory?: { id: string; toStatus?: string; status?: string; note?: string | null; createdAt: string }[];
   sellerGroups: {
     id: string;
     status: string;
@@ -67,38 +67,42 @@ interface OrderDetail {
   }[];
 }
 
-function mapCustomerOrderTimelineEntry(status: string): { label: string; description: string } {
-  switch (status) {
+function mapCustomerOrderTimelineEntry(status?: string | null): { label: string; description: string } {
+  const normalized = (status ?? "").trim().toUpperCase();
+  switch (normalized) {
     case "PENDING_PAYMENT":
-      return { label: "Order placed", description: "Your order has been created and is awaiting payment." };
+      return { label: "Order Placed", description: "Your order has been successfully placed." };
     case "CONFIRMED":
-      return { label: "Payment confirmed", description: "Payment verified and your order is confirmed." };
+      return { label: "Payment Confirmed", description: "Your payment has been successfully verified." };
     case "PROCESSING":
-      return { label: "Preparing your order", description: "The seller is preparing your items for dispatch." };
+      return { label: "Processing", description: "Your order is being prepared." };
     case "PACKED":
-      return { label: "Packed", description: "Your items are packed and ready for carrier pickup." };
+      return { label: "Packed", description: "Your order is packed and ready for dispatch." };
     case "PARTIALLY_SHIPPED":
-      return { label: "Partially shipped", description: "Some items in your order have shipped." };
+      return { label: "Partially Shipped", description: "Part of your order has been dispatched." };
     case "SHIPPED":
-      return { label: "Shipped", description: "Your package has been dispatched." };
+      return { label: "Shipped", description: "Your order has been dispatched." };
     case "IN_TRANSIT":
-      return { label: "In transit", description: "Your shipment is on the way to your city." };
+      return { label: "In Transit", description: "Your shipment is on the way." };
     case "OUT_FOR_DELIVERY":
-      return { label: "Out for delivery", description: "Your package is out for delivery." };
+      return { label: "Out for Delivery", description: "Your package is out for delivery." };
     case "PARTIALLY_DELIVERED":
-      return { label: "Partially delivered", description: "Part of your order has been delivered." };
+      return { label: "Partially Delivered", description: "Part of your order has been delivered." };
     case "DELIVERED":
-      return { label: "Delivered", description: "Your order has been delivered." };
+      return { label: "Delivered", description: "Your order has been successfully delivered." };
     case "CANCELLED":
-      return { label: "Order cancelled", description: "This order was cancelled." };
+      return { label: "Cancelled", description: "This order has been cancelled." };
     case "RETURN_REQUESTED":
-      return { label: "Return requested", description: "Your return request has been submitted." };
+      return { label: "Return Requested", description: "Your return request has been submitted." };
     case "REFUND_PROCESSING":
-      return { label: "Refund processing", description: "Your refund is being processed." };
+      return { label: "Refund Processing", description: "Your refund is being processed." };
     case "REFUNDED":
       return { label: "Refunded", description: "Your refund has been completed." };
     default:
-      return { label: humanizeStatus(status), description: "" };
+      return {
+        label: normalized ? humanizeStatus(normalized) : "Order Update",
+        description: "Your order status was updated.",
+      };
   }
 }
 
@@ -397,16 +401,17 @@ export default function OrderDetailPage() {
               <Timeline
                 steps={[
                   ...order.statusHistory.map((h, i) => {
-                    const mapped = mapCustomerOrderTimelineEntry(h.status);
+                    const eventStatus = (h.toStatus ?? h.status ?? "").trim().toUpperCase();
+                    const mapped = mapCustomerOrderTimelineEntry(eventStatus);
                     const isFinalDelivered =
-                      h.status === "DELIVERED" ||
+                      eventStatus === "DELIVERED" ||
                       (order.status === "DELIVERED" && i === order.statusHistory!.length - 1);
                     return {
                       label: mapped.label,
-                      description: mapped.description || undefined,
+                      description: mapped.description,
                       date: formatISTDateTime(h.createdAt),
                       state:
-                        h.status === "CANCELLED"
+                        eventStatus === "CANCELLED"
                           ? ("danger" as const)
                           : isFinalDelivered || i < order.statusHistory!.length - 1
                           ? ("done" as const)
