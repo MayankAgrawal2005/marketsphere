@@ -7,6 +7,7 @@ import { validateBody } from "../../middleware/validate.js";
 import { sendSuccess } from "../../lib/response.js";
 import { BadRequestError, ConflictError, ForbiddenError, NotFoundError } from "../../lib/errors.js";
 import { recordAuditLog } from "../../lib/audit.js";
+import { enqueueOutboxEvent } from "../../lib/outbox.js";
 import { invalidateCachePrefix } from "../../lib/redis.js";
 
 export const returnsRouter = Router();
@@ -168,7 +169,13 @@ returnsRouter.post(
   ),
   async (req, res, next) => {
     try {
-      const rr = await prisma.returnRequest.findUnique({ where: { id: String(req.params.id) } });
+      const rr = await prisma.returnRequest.findUnique({
+        where: { id: String(req.params.id) },
+        include: {
+          order: { select: { orderNumber: true } },
+          customer: { select: { email: true } },
+        },
+      });
       if (!rr) throw new NotFoundError("Return request not found.");
       if (rr.status !== "REQUESTED") {
         throw new ConflictError("Return request has already been reviewed.");
@@ -182,6 +189,13 @@ returnsRouter.post(
           reviewedById: req.user!.id,
           reviewedAt: new Date(),
         },
+      });
+
+      await enqueueOutboxEvent("EMAIL_RETURN_STATUS", "ReturnRequest", rr.id, {
+        email: rr.customer.email,
+        orderNumber: rr.order.orderNumber,
+        decision: req.body.decision,
+        reason: req.body.reason,
       });
 
       await recordAuditLog({

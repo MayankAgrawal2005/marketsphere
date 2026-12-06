@@ -44,6 +44,20 @@ const envSchema = z.object({
   STRIPE_SECRET_KEY: z.string().optional(),
   STRIPE_WEBHOOK_SECRET: z.string().optional(),
   SHIPPING_PROVIDER: z.enum(["internal", "easypost_sandbox"]).default("internal"),
+
+  EMAIL_PROVIDER: z.enum(["console", "smtp", "mailpit", "brevo"]).default("console"),
+  EMAIL_FROM: z.string().default("MarketSphere <no-reply@marketsphere.local>"),
+  SMTP_HOST: z.string().optional(),
+  SMTP_PORT: z.coerce.number().int().positive().default(587),
+  SMTP_SECURE: z
+    .string()
+    .optional()
+    .transform((val) => val === "true"),
+  SMTP_USER: z.string().optional(),
+  SMTP_PASS: z.string().optional(),
+  BREVO_API_KEY: z.string().optional(),
+  MAILPIT_HOST: z.string().default("localhost"),
+  MAILPIT_PORT: z.coerce.number().int().positive().default(1025),
 });
 
 export type AppEnv = z.infer<typeof envSchema>;

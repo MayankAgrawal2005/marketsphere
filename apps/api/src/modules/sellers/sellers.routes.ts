@@ -5,6 +5,7 @@ import { requireAuth, requireRoles } from "../../middleware/auth.js";
 import { validateBody } from "../../middleware/validate.js";
 import { sendPaginated, sendSuccess } from "../../lib/response.js";
 import { recordAuditLog } from "../../lib/audit.js";
+import { enqueueOutboxEvent } from "../../lib/outbox.js";
 import { ForbiddenError, NotFoundError } from "../../lib/errors.js";
 
 export const sellersRouter = Router();
@@ -174,6 +175,19 @@ sellersRouter.patch(
             link: "/seller",
           },
         });
+
+        await enqueueOutboxEvent(
+          "EMAIL_SELLER_STATUS",
+          "Seller",
+          seller.id,
+          {
+            email: seller.contactEmail,
+            storeName: seller.storeName,
+            status: req.body.status,
+            reason: req.body.reason ?? null,
+          },
+          tx
+        );
 
         await recordAuditLog(
           {

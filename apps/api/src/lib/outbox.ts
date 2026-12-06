@@ -1,6 +1,14 @@
 import type { Prisma } from "@prisma/client";
+import { getEnv } from "../config/env.js";
 import { prisma } from "./prisma.js";
 import { logger } from "./logger.js";
+import { sendTransactionalEmail } from "../modules/notifications/email.service.js";
+import {
+  buildOrderConfirmedTemplate,
+  buildPasswordResetTemplate,
+  buildReturnStatusTemplate,
+  buildSellerStatusTemplate,
+} from "../modules/notifications/email.templates.js";
 
 export async function enqueueOutboxEvent(
   eventType: string,
@@ -19,6 +27,85 @@ export async function enqueueOutboxEvent(
       status: "PENDING",
     },
   });
+}
+
+async function dispatchOutboxEmail(ev: {
+  id: string;
+  eventType: string;
+  payload: unknown;
+}): Promise<void> {
+  const payload = (ev.payload ?? {}) as Record<string, unknown>;
+  const env = getEnv();
+
+  if (ev.eventType === "EMAIL_ORDER_CONFIRMED" && typeof payload.email === "string") {
+    const tpl = buildOrderConfirmedTemplate({
+      to: payload.email,
+      customerName: String(payload.customerName ?? "Customer"),
+      orderNumber: String(payload.orderNumber ?? ""),
+      totalPaise: Number(payload.totalPaise ?? 0),
+      confirmedAt: typeof payload.confirmedAt === "string" ? payload.confirmedAt : undefined,
+    });
+    const res = await sendTransactionalEmail({
+      dedupeKey: `outbox:${ev.id}`,
+      outboxEventId: ev.id,
+      to: payload.email,
+      templateName: "ORDER_CONFIRMED",
+      ...tpl,
+    });
+    if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");
+    return;
+  }
+
+  if (ev.eventType === "EMAIL_PASSWORD_RESET" && typeof payload.email === "string") {
+    const token = typeof payload.token === "string" ? payload.token : "";
+    const resetUrl = `${env.FRONTEND_URL}/login?resetToken=${encodeURIComponent(token)}`;
+    const tpl = buildPasswordResetTemplate({
+      resetUrl,
+      expiresAt: String(payload.expiresAt ?? new Date().toISOString()),
+    });
+    const res = await sendTransactionalEmail({
+      dedupeKey: `outbox:${ev.id}`,
+      outboxEventId: ev.id,
+      to: payload.email,
+      templateName: "PASSWORD_RESET",
+      ...tpl,
+    });
+    if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");
+    return;
+  }
+
+  if (ev.eventType === "EMAIL_SELLER_STATUS" && typeof payload.email === "string") {
+    const tpl = buildSellerStatusTemplate({
+      storeName: String(payload.storeName ?? "Your Store"),
+      status: String(payload.status ?? "UPDATED"),
+      reason: typeof payload.reason === "string" ? payload.reason : null,
+    });
+    const res = await sendTransactionalEmail({
+      dedupeKey: `outbox:${ev.id}`,
+      outboxEventId: ev.id,
+      to: payload.email,
+      templateName: "SELLER_STATUS_CHANGED",
+      ...tpl,
+    });
+    if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");
+    return;
+  }
+
+  if (ev.eventType === "EMAIL_RETURN_STATUS" && typeof payload.email === "string") {
+    const tpl = buildReturnStatusTemplate({
+      orderNumber: String(payload.orderNumber ?? ""),
+      decision: String(payload.decision ?? "UPDATED"),
+      reason: typeof payload.reason === "string" ? payload.reason : null,
+    });
+    const res = await sendTransactionalEmail({
+      dedupeKey: `outbox:${ev.id}`,
+      outboxEventId: ev.id,
+      to: payload.email,
+      templateName: "RETURN_UPDATED",
+      ...tpl,
+    });
+    if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");
+  }
 }
 
 export async function processPendingOutboxEvents(limit = 25): Promise<number> {
@@ -41,8 +128,14 @@ export async function processPendingOutboxEvents(limit = 25): Promise<number> {
     if (claimed.count === 0) continue;
 
     try {
-      // Phase 1 durable outbox log/hook; Phase 2 Python consumers can subscribe or poll
-      logger.debug({ eventType: ev.eventType, aggregateId: ev.aggregateId }, "Outbox event dispatched");
+      if (ev.eventType.startsWith("EMAIL_")) {
+        await dispatchOutboxEmail(ev);
+      } else {
+        logger.debug(
+          { eventType: ev.eventType, aggregateId: ev.aggregateId },
+          "Outbox event dispatched"
+        );
+      }
       await prisma.outboxEvent.update({
         where: { id: ev.id },
         data: { status: "PROCESSED", processedAt: new Date() },

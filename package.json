@@ -25,7 +25,9 @@
     "db:migrate:dev": "npm run db:migrate:dev --workspace=@marketsphere/api",
     "db:migrate:deploy": "npm run db:migrate:deploy --workspace=@marketsphere/api",
     "db:seed": "npm run db:seed --workspace=@marketsphere/api",
-    "db:test:init": "npm run db:test:init --workspace=@marketsphere/api"
+    "db:test:init": "npm run db:test:init --workspace=@marketsphere/api",
+    "email:verify": "npm run email:verify --workspace=@marketsphere/api",
+    "email:test": "npm run email:test --workspace=@marketsphere/api --"
   },
   "engines": {
     "node": ">=20.0.0",

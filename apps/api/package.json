@@ -18,7 +18,9 @@
     "db:migrate:dev": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
     "db:seed": "tsx prisma/seed.ts",
-    "db:test:init": "tsx scripts/init-test-db.ts"
+    "db:test:init": "tsx scripts/init-test-db.ts",
+    "email:verify": "tsx scripts/email-verify.ts",
+    "email:test": "tsx scripts/email-test.ts"
   },
   "dependencies": {
     "@marketsphere/shared": "*",
@@ -34,6 +36,7 @@
     "ioredis": "^5.6.0",
     "jsonwebtoken": "^9.0.2",
     "multer": "^1.4.5-lts.2",
+    "nodemailer": "^10.6.3",
     "sharp": "^0.33.5",
     "stripe": "^17.7.0",
     "swagger-ui-express": "^5.0.1",
@@ -48,6 +51,7 @@
     "@types/jsonwebtoken": "^9.0.9",
     "@types/multer": "^1.4.12",
     "@types/node": "^22.13.10",
+    "@types/nodemailer": "^8.0.2",
     "@types/supertest": "^6.0.2",
     "@types/swagger-ui-express": "^4.1.7",
     "eslint": "^9.22.0",

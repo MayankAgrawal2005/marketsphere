@@ -128,6 +128,12 @@ enum OutboxStatus {
   FAILED
 }
 
+enum EmailDeliveryStatus {
+  SENT
+  SKIPPED_SYNTHETIC
+  FAILED
+}
+
 enum ReviewStatus {
   PENDING
   APPROVED
@@ -964,4 +970,24 @@ model UserActivitySignal {
 
   @@index([productId, signalType, createdAt])
   @@index([userId, createdAt])
+}
+
+model EmailDeliveryLog {
+  id                String              @id @default(cuid())
+  dedupeKey         String              @unique
+  outboxEventId     String?             @unique
+  recipientEmail    String
+  templateName      String
+  subject           String
+  provider          String
+  providerMessageId String?
+  status            EmailDeliveryStatus
+  errorMessage      String?
+  attempts          Int                 @default(1)
+  sentAt            DateTime?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  @@index([recipientEmail, createdAt])
+  @@index([status, createdAt])
 }

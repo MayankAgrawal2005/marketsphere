@@ -158,6 +158,7 @@ export async function processVerifiedPaymentWebhook(input: {
     const order = await tx.order.findUnique({
       where: { id: input.orderId },
       include: {
+        customer: { select: { id: true, email: true, fullName: true } },
         items: true,
         reservations: true,
         sellerGroups: true,
@@ -340,6 +341,20 @@ export async function processVerifiedPaymentWebhook(input: {
       "Order",
       order.id,
       { orderId: order.id, orderNumber: order.orderNumber, totalPaise: order.totalPaise },
+      tx
+    );
+
+    await enqueueOutboxEvent(
+      "EMAIL_ORDER_CONFIRMED",
+      "Order",
+      order.id,
+      {
+        email: order.customer.email,
+        customerName: order.customer.fullName,
+        orderNumber: order.orderNumber,
+        totalPaise: order.totalPaise,
+        confirmedAt: new Date().toISOString(),
+      },
       tx
     );
 
