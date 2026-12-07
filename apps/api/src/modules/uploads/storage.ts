@@ -114,14 +114,18 @@ export async function uploadProductImageBuffer(
   const filename = `${crypto.randomUUID()}.${processed.ext}`;
   const storagePath = `sellers/${sellerId}/products/${productId}/${filename}`;
 
-  if (
-    env.STORAGE_PROVIDER === "supabase" &&
-    env.SUPABASE_URL &&
-    env.SUPABASE_SERVICE_ROLE_KEY
-  ) {
+  if (env.STORAGE_PROVIDER === "supabase" || env.NODE_ENV === "production") {
+    if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+      throw new BadRequestError(
+        "Supabase Storage is not configured for persistent product image uploads.",
+        "STORAGE_NOT_CONFIGURED"
+      );
+    }
+
+    const bucket = env.SUPABASE_STORAGE_BUCKET || "catalog-images";
     const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
     const { error } = await supabase.storage
-      .from(env.SUPABASE_STORAGE_BUCKET)
+      .from(bucket)
       .upload(storagePath, processed.outputBuffer, {
         contentType: processed.mimeType,
         upsert: false,
@@ -131,9 +135,23 @@ export async function uploadProductImageBuffer(
       throw new BadRequestError(`Image upload failed: ${error.message}`, "STORAGE_UPLOAD_FAILED");
     }
 
-    const { data: publicData } = supabase.storage
-      .from(env.SUPABASE_STORAGE_BUCKET)
-      .getPublicUrl(storagePath);
+    // Verify uploaded object exists in Supabase Storage before returning success
+    const folder = path.posix.dirname(storagePath);
+    const { data: listed, error: listErr } = await supabase.storage
+      .from(bucket)
+      .list(folder, { search: filename, limit: 5 });
+
+    if (listErr || !(listed ?? []).some((obj) => obj.name === filename)) {
+      throw new BadRequestError(
+        "Uploaded image could not be verified in Supabase Storage.",
+        "STORAGE_VERIFY_FAILED"
+      );
+    }
+
+    const { data: publicData } = supabase.storage.from(bucket).getPublicUrl(storagePath);
+    if (!publicData?.publicUrl || publicData.publicUrl.includes("localhost")) {
+      throw new BadRequestError("Invalid public image URL generated.", "STORAGE_URL_INVALID");
+    }
 
     return {
       storagePath,
@@ -145,7 +163,7 @@ export async function uploadProductImageBuffer(
     };
   }
 
-  // Local storage fallback for development/testing
+  // Local storage fallback only for non-production local/test environments when STORAGE_PROVIDER=local
   const uploadRoot = path.resolve(process.cwd(), "uploads");
   const fullPath = path.join(uploadRoot, storagePath);
   await fs.mkdir(path.dirname(fullPath), { recursive: true });
@@ -162,14 +180,18 @@ export async function uploadProductImageBuffer(
 }
 
 export async function deleteStoredImage(storagePath: string): Promise<void> {
+  if (!storagePath) return;
   const env = getEnv();
-  if (
-    env.STORAGE_PROVIDER === "supabase" &&
-    env.SUPABASE_URL &&
-    env.SUPABASE_SERVICE_ROLE_KEY
-  ) {
+  if (env.STORAGE_PROVIDER === "supabase" || env.NODE_ENV === "production") {
+    if (!env.SUPABASE_URL || !env.SUPABASE_SERVICE_ROLE_KEY) {
+      throw new Error("Supabase Storage credentials missing during cleanup.");
+    }
+    const bucket = env.SUPABASE_STORAGE_BUCKET || "catalog-images";
     const supabase = createClient(env.SUPABASE_URL, env.SUPABASE_SERVICE_ROLE_KEY);
-    await supabase.storage.from(env.SUPABASE_STORAGE_BUCKET).remove([storagePath]);
+    const { error } = await supabase.storage.from(bucket).remove([storagePath]);
+    if (error) {
+      throw new Error(`Supabase storage delete failed: ${error.message}`);
+    }
     return;
   }
 

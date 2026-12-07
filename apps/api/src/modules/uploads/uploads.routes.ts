@@ -132,7 +132,7 @@ uploadsRouter.patch(
   }
 );
 
-// Delete product image
+// Delete product image (atomic DB removal + durable background storage cleanup)
 uploadsRouter.delete(
   "/products/:productId/images/:imageId",
   requireAuth,
@@ -145,7 +145,7 @@ uploadsRouter.delete(
       });
       if (!product) throw new NotFoundError("Product not found.");
       if (req.user!.role === "SELLER" && product.seller.userId !== req.user!.id) {
-        throw new ForbiddenError();
+        throw new ForbiddenError("You can only remove images from your own products.");
       }
 
       const image = await prisma.productImage.findUnique({
@@ -155,24 +155,76 @@ uploadsRouter.delete(
         throw new NotFoundError("Image not found.");
       }
 
-      await prisma.productImage.delete({ where: { id: image.id } });
-      await deleteStoredImage(image.storagePath);
+      const { remainingImages, outboxEventId, shouldDeleteStorage } = await prisma.$transaction(
+        async (tx) => {
+          await tx.productImage.delete({ where: { id: image.id } });
 
-      if (image.isCover) {
-        const nextFirst = await prisma.productImage.findFirst({
-          where: { productId: product.id },
-          orderBy: { sortOrder: "asc" },
-        });
-        if (nextFirst) {
-          await prisma.productImage.update({
-            where: { id: nextFirst.id },
-            data: { isCover: true },
+          if (image.isCover) {
+            const nextFirst = await tx.productImage.findFirst({
+              where: { productId: product.id },
+              orderBy: { sortOrder: "asc" },
+            });
+            if (nextFirst) {
+              await tx.productImage.update({
+                where: { id: nextFirst.id },
+                data: { isCover: true },
+              });
+            }
+          }
+
+          const remaining = await tx.productImage.findMany({
+            where: { productId: product.id },
+            orderBy: { sortOrder: "asc" },
           });
+
+          const otherRefs = await tx.productImage.count({
+            where: { storagePath: image.storagePath },
+          });
+
+          let eventId: string | null = null;
+          if (otherRefs === 0 && image.storagePath) {
+            const ev = await tx.outboxEvent.create({
+              data: {
+                eventType: "STORAGE_DELETE_IMAGE",
+                aggregateType: "ProductImage",
+                aggregateId: image.id,
+                payload: { storagePath: image.storagePath },
+                status: "PENDING",
+              },
+            });
+            eventId = ev.id;
+          }
+
+          return {
+            remainingImages: remaining,
+            outboxEventId: eventId,
+            shouldDeleteStorage: otherRefs === 0 && Boolean(image.storagePath),
+          };
         }
+      );
+
+      await Promise.all([invalidateCachePrefix("catalog:"), invalidateCachePrefix("seller:")]);
+
+      // Non-blocking physical storage cleanup; durable outbox retries if this fails
+      if (shouldDeleteStorage && outboxEventId) {
+        void deleteStoredImage(image.storagePath)
+          .then(() =>
+            prisma.outboxEvent.update({
+              where: { id: outboxEventId },
+              data: { status: "PROCESSED", processedAt: new Date() },
+            })
+          )
+          .catch(() => {
+            // Leave outboxEventId in PENDING for worker/sweeper retry
+          });
       }
 
-      await invalidateCachePrefix("catalog:");
-      sendSuccess(req, res, { deleted: true });
+      sendSuccess(req, res, {
+        deleted: true,
+        deletedImageId: image.id,
+        images: remainingImages,
+        storageCleanupPending: shouldDeleteStorage,
+      });
     } catch (err) {
       next(err);
     }

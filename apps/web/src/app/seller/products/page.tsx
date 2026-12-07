@@ -3,7 +3,7 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus, Upload, Trash2, Star, Search, Truck } from "lucide-react";
+import { Plus, Upload, Trash2, Star, Search, Truck, Loader2, ImageOff } from "lucide-react";
 import { formatINR } from "@marketsphere/shared";
 import { apiRequest, resolveImageUrl } from "@/lib/api";
 import { PortalShell, SELLER_NAV } from "@/components/ui/PortalShell";
@@ -44,8 +44,8 @@ export default function SellerProductsPage() {
   const [statusFilter, setStatusFilter] = useState("");
   const [showCreate, setShowCreate] = useState(false);
   const [editingProduct, setEditingProduct] = useState<SellerProduct | null>(null);
-  const [variantModalProduct, setVariantModalProduct] = useState<SellerProduct | null>(null);
-  const [imageModalProduct, setImageModalProduct] = useState<SellerProduct | null>(null);
+  const [variantModalProductId, setVariantModalProductId] = useState<string | null>(null);
+  const [imageModalProductId, setImageModalProductId] = useState<string | null>(null);
 
   const [form, setForm] = useState({
     name: "",
@@ -79,6 +79,11 @@ export default function SellerProductsPage() {
     queryKey: ["seller", "products"],
     queryFn: () => apiRequest<{ products: SellerProduct[] }>("/catalog/seller/products"),
   });
+
+  const variantModalProduct =
+    (data?.products ?? []).find((p) => p.id === variantModalProductId) ?? null;
+  const imageModalProduct =
+    (data?.products ?? []).find((p) => p.id === imageModalProductId) ?? null;
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -145,7 +150,7 @@ export default function SellerProductsPage() {
         }),
       }),
     onSuccess: () => {
-      setVariantModalProduct(null);
+      setVariantModalProductId(null);
       setNewVariant({ sku: "", title: "", size: "", color: "", priceRupees: "999" });
       void queryClient.invalidateQueries({ queryKey: ["seller", "products"] });
       toast("Variant added.", "success");
@@ -157,35 +162,109 @@ export default function SellerProductsPage() {
     mutationFn: async ({ productId, file }: { productId: string; file: File }) => {
       const fd = new FormData();
       fd.append("image", file);
-      return apiRequest(`/uploads/products/${productId}/images`, {
-        method: "POST",
-        body: fd,
-      });
+      return apiRequest<{ image: SellerProduct["images"][number] }>(
+        `/uploads/products/${productId}/images`,
+        {
+          method: "POST",
+          body: fd,
+        }
+      );
     },
-    onSuccess: () => {
+    onSuccess: (res, vars) => {
+      queryClient.setQueryData<{ products: SellerProduct[] }>(["seller", "products"], (old) => {
+        if (!old) return old;
+        return {
+          products: old.products.map((p) =>
+            p.id === vars.productId ? { ...p, images: [...p.images, res.image] } : p
+          ),
+        };
+      });
       void queryClient.invalidateQueries({ queryKey: ["seller", "products"] });
-      toast("Product image uploaded.", "success");
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+      void queryClient.invalidateQueries({ queryKey: ["product"] });
+      toast("Image uploaded successfully.", "success");
     },
     onError: (err) => toast(err instanceof Error ? err.message : "Image upload failed.", "error"),
   });
 
   const deleteImageMutation = useMutation({
     mutationFn: ({ productId, imageId }: { productId: string; imageId: string }) =>
-      apiRequest(`/uploads/products/${productId}/images/${imageId}`, { method: "DELETE" }),
-    onSuccess: () => {
+      apiRequest<{ deleted: boolean; images: SellerProduct["images"] }>(
+        `/uploads/products/${productId}/images/${imageId}`,
+        { method: "DELETE" }
+      ),
+    onMutate: async ({ productId, imageId }) => {
+      await queryClient.cancelQueries({ queryKey: ["seller", "products"] });
+      const previous = queryClient.getQueryData<{ products: SellerProduct[] }>([
+        "seller",
+        "products",
+      ]);
+      queryClient.setQueryData<{ products: SellerProduct[] }>(["seller", "products"], (old) => {
+        if (!old) return old;
+        return {
+          products: old.products.map((p) => {
+            if (p.id !== productId) return p;
+            const remaining = p.images.filter((i) => i.id !== imageId);
+            if (remaining.length > 0 && !remaining.some((i) => i.isCover)) {
+              remaining[0] = { ...remaining[0]!, isCover: true };
+            }
+            return { ...p, images: remaining };
+          }),
+        };
+      });
+      return { previous };
+    },
+    onError: (_err, _vars, ctx) => {
+      if (ctx?.previous) {
+        queryClient.setQueryData(["seller", "products"], ctx.previous);
+      }
+      toast("We couldn't remove this image. Please try again.", "error");
+    },
+    onSuccess: (res, vars) => {
+      queryClient.setQueryData<{ products: SellerProduct[] }>(["seller", "products"], (old) => {
+        if (!old) return old;
+        return {
+          products: old.products.map((p) =>
+            p.id === vars.productId ? { ...p, images: res.images } : p
+          ),
+        };
+      });
       void queryClient.invalidateQueries({ queryKey: ["seller", "products"] });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+      void queryClient.invalidateQueries({ queryKey: ["product"] });
       toast("Image removed.", "info");
     },
   });
 
   const setCoverMutation = useMutation({
-    mutationFn: ({ productId, imageIds, coverImageId }: { productId: string; imageIds: string[]; coverImageId: string }) =>
-      apiRequest(`/uploads/products/${productId}/images/reorder`, {
-        method: "PATCH",
-        body: JSON.stringify({ imageIds, coverImageId }),
-      }),
-    onSuccess: () => {
+    mutationFn: ({
+      productId,
+      imageIds,
+      coverImageId,
+    }: {
+      productId: string;
+      imageIds: string[];
+      coverImageId: string;
+    }) =>
+      apiRequest<{ images: SellerProduct["images"] }>(
+        `/uploads/products/${productId}/images/reorder`,
+        {
+          method: "PATCH",
+          body: JSON.stringify({ imageIds, coverImageId }),
+        }
+      ),
+    onSuccess: (res, vars) => {
+      queryClient.setQueryData<{ products: SellerProduct[] }>(["seller", "products"], (old) => {
+        if (!old) return old;
+        return {
+          products: old.products.map((p) =>
+            p.id === vars.productId ? { ...p, images: res.images } : p
+          ),
+        };
+      });
       void queryClient.invalidateQueries({ queryKey: ["seller", "products"] });
+      void queryClient.invalidateQueries({ queryKey: ["products"] });
+      void queryClient.invalidateQueries({ queryKey: ["product"] });
       toast("Cover image updated.", "success");
     },
   });
@@ -262,7 +341,8 @@ export default function SellerProductsPage() {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((p) => {
-                  const img = resolveImageUrl(p.images[0]?.publicUrl);
+                  const cover = p.images.find((i) => i.isCover) ?? p.images[0];
+                  const img = resolveImageUrl(cover?.publicUrl);
                   const totalAvail = p.variants.reduce(
                     (sum, v) =>
                       sum +
@@ -311,10 +391,18 @@ export default function SellerProductsPage() {
                           <Button size="sm" variant="outline" onClick={() => setEditingProduct(p)}>
                             Edit
                           </Button>
-                          <Button size="sm" variant="outline" onClick={() => setVariantModalProduct(p)}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setVariantModalProductId(p.id)}
+                          >
                             Variants
                           </Button>
-                          <Button size="sm" variant="outline" onClick={() => setImageModalProduct(p)}>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => setImageModalProductId(p.id)}
+                          >
                             Images ({p.images.length})
                           </Button>
                           <Link href="/seller/shipments">
@@ -485,7 +573,7 @@ export default function SellerProductsPage() {
       {/* Variants Dialog */}
       <Dialog
         open={!!variantModalProduct}
-        onClose={() => setVariantModalProduct(null)}
+        onClose={() => setVariantModalProductId(null)}
         title={`Variants — ${variantModalProduct?.name ?? ""}`}
       >
         {variantModalProduct && (
@@ -549,64 +637,104 @@ export default function SellerProductsPage() {
       {/* Images Dialog */}
       <Dialog
         open={!!imageModalProduct}
-        onClose={() => setImageModalProduct(null)}
+        onClose={() => setImageModalProductId(null)}
         title={`Product Images — ${imageModalProduct?.name ?? ""}`}
       >
         {imageModalProduct && (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-3">
-              {imageModalProduct.images.map((img) => (
-                <div key={img.id} className="rounded-xl border border-slate-200 p-2 space-y-2">
-                  <img
-                    src={resolveImageUrl(img.publicUrl) ?? ""}
-                    alt={imageModalProduct.name}
-                    className="h-28 w-full object-cover rounded-lg"
-                  />
-                  <div className="flex justify-between items-center text-xs">
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setCoverMutation.mutate({
-                          productId: imageModalProduct.id,
-                          imageIds: imageModalProduct.images.map((i) => i.id),
-                          coverImageId: img.id,
-                        })
-                      }
-                      className={`inline-flex items-center gap-1 ${
-                        img.isCover ? "text-amber-600 font-semibold" : "text-slate-600 hover:text-indigo-600"
+            {imageModalProduct.images.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-slate-200 bg-slate-50 p-6 text-center text-sm text-slate-500 flex flex-col items-center gap-2">
+                <ImageOff className="h-6 w-6 text-slate-400" />
+                <p>No images yet. Upload a product photo below.</p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                {imageModalProduct.images.map((img) => {
+                  const isDeleting =
+                    deleteImageMutation.isPending &&
+                    deleteImageMutation.variables?.imageId === img.id;
+                  return (
+                    <div
+                      key={img.id}
+                      className={`rounded-xl border border-slate-200 p-2 space-y-2 transition-opacity ${
+                        isDeleting ? "opacity-55" : ""
                       }`}
                     >
-                      <Star className="h-3.5 w-3.5" /> {img.isCover ? "Cover" : "Set Cover"}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        deleteImageMutation.mutate({
-                          productId: imageModalProduct.id,
-                          imageId: img.id,
-                        })
-                      }
-                      className="text-rose-600 hover:text-rose-700"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-              ))}
-            </div>
+                      <img
+                        src={resolveImageUrl(img.publicUrl) ?? ""}
+                        alt={imageModalProduct.name}
+                        className="h-28 w-full object-cover rounded-lg bg-slate-100"
+                      />
+                      <div className="flex justify-between items-center text-xs">
+                        <button
+                          type="button"
+                          disabled={isDeleting || setCoverMutation.isPending}
+                          onClick={() =>
+                            setCoverMutation.mutate({
+                              productId: imageModalProduct.id,
+                              imageIds: imageModalProduct.images.map((i) => i.id),
+                              coverImageId: img.id,
+                            })
+                          }
+                          className={`inline-flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                            img.isCover
+                              ? "text-amber-600 font-semibold"
+                              : "text-slate-600 hover:text-indigo-600"
+                          }`}
+                        >
+                          <Star className="h-3.5 w-3.5" /> {img.isCover ? "Cover" : "Set Cover"}
+                        </button>
+                        <button
+                          type="button"
+                          disabled={isDeleting}
+                          aria-label="Delete image"
+                          onClick={() =>
+                            deleteImageMutation.mutate({
+                              productId: imageModalProduct.id,
+                              imageId: img.id,
+                            })
+                          }
+                          className="text-rose-600 hover:text-rose-700 p-1 rounded hover:bg-rose-50 cursor-pointer disabled:opacity-50"
+                        >
+                          {isDeleting ? (
+                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                          ) : (
+                            <Trash2 className="h-3.5 w-3.5" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
-            <label className="flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 p-4 text-sm font-medium text-slate-700 hover:border-indigo-400 cursor-pointer">
-              <Upload className="h-4 w-4" />
-              Upload JPEG, PNG, or WebP Image
+            <label
+              className={`flex items-center justify-center gap-2 rounded-xl border-2 border-dashed border-slate-300 p-4 text-sm font-medium text-slate-700 hover:border-indigo-400 cursor-pointer ${
+                uploadMutation.isPending ? "opacity-60 pointer-events-none" : ""
+              }`}
+            >
+              {uploadMutation.isPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />
+                  Uploading image...
+                </>
+              ) : (
+                <>
+                  <Upload className="h-4 w-4" />
+                  Upload JPEG, PNG, or WebP Image
+                </>
+              )}
               <input
                 type="file"
                 accept="image/jpeg,image/png,image/webp"
+                disabled={uploadMutation.isPending}
                 className="hidden"
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) {
                     uploadMutation.mutate({ productId: imageModalProduct.id, file });
-                    setImageModalProduct(null);
+                    e.target.value = "";
                   }
                 }}
               />

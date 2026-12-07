@@ -3,6 +3,7 @@ import { getEnv } from "../config/env.js";
 import { prisma } from "./prisma.js";
 import { logger } from "./logger.js";
 import { sendTransactionalEmail } from "../modules/notifications/email.service.js";
+import { deleteStoredImage } from "../modules/uploads/storage.js";
 import {
   buildInboundShipmentTemplate,
   buildOrderConfirmedTemplate,
@@ -228,6 +229,11 @@ async function dispatchOutboxEmail(ev: {
       ...tpl,
     });
     if (res.status === "FAILED") throw new Error("Email delivery failed; scheduled for retry");
+    return;
+  }
+
+  if (ev.eventType === "STORAGE_DELETE_IMAGE" && typeof payload.storagePath === "string") {
+    await deleteStoredImage(payload.storagePath);
     return;
   }
 
