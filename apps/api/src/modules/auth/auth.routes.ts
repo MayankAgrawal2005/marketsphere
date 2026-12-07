@@ -1,5 +1,12 @@
 import { Router } from "express";
-import { authRateLimiter } from "../../middleware/rateLimit.js";
+import {
+  failedLoginAccountRateLimiter,
+  getLoginIpRateLimiter,
+  passwordResetRateLimiter,
+  refreshRateLimiter,
+  registerRateLimiter,
+  staffActivationRateLimiter,
+} from "../../middleware/rateLimit.js";
 import { requireAuth } from "../../middleware/auth.js";
 import { validateBody } from "../../middleware/validate.js";
 import {
@@ -14,21 +21,28 @@ import {
 import * as controller from "./auth.controller.js";
 
 export const authRouter = Router();
+const loginIpRateLimiter = getLoginIpRateLimiter();
 
 authRouter.post(
   "/register",
-  authRateLimiter,
+  registerRateLimiter,
   validateBody(registerCustomerSchema),
   controller.registerCustomerHandler
 );
 authRouter.post(
   "/register-seller",
-  authRateLimiter,
+  registerRateLimiter,
   validateBody(registerSellerSchema),
   controller.registerSellerHandler
 );
-authRouter.post("/login", authRateLimiter, validateBody(loginSchema), controller.loginHandler);
-authRouter.post("/refresh", authRateLimiter, controller.refreshHandler);
+authRouter.post(
+  "/login",
+  loginIpRateLimiter,
+  failedLoginAccountRateLimiter,
+  validateBody(loginSchema),
+  controller.loginHandler
+);
+authRouter.post("/refresh", refreshRateLimiter, controller.refreshHandler);
 authRouter.post("/logout", controller.logoutHandler);
 authRouter.get("/me", requireAuth, controller.meHandler);
 authRouter.post(
@@ -39,24 +53,24 @@ authRouter.post(
 );
 authRouter.post(
   "/password-reset/request",
-  authRateLimiter,
+  passwordResetRateLimiter,
   validateBody(requestPasswordResetSchema),
   controller.requestPasswordResetHandler
 );
 authRouter.post(
   "/password-reset/confirm",
-  authRateLimiter,
+  passwordResetRateLimiter,
   validateBody(resetPasswordSchema),
   controller.resetPasswordHandler
 );
 authRouter.get(
   "/activate-account/verify",
-  authRateLimiter,
+  staffActivationRateLimiter,
   controller.verifyStaffInvitationHandler
 );
 authRouter.post(
   "/activate-account",
-  authRateLimiter,
+  staffActivationRateLimiter,
   validateBody(activateStaffAccountSchema),
   controller.activateStaffAccountHandler
 );

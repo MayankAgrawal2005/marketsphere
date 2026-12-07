@@ -3,7 +3,7 @@
 import React, { createContext, useContext, useCallback } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SellerStatus, UserRole } from "@marketsphere/shared";
-import { apiRequest } from "./api";
+import { apiRequest, resetAuthRefreshGuard } from "./api";
 
 export interface AuthUser {
   id: string;
@@ -51,6 +51,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   });
 
   const refetchUser = useCallback(async () => {
+    resetAuthRefreshGuard();
     await refetch();
   }, [refetch]);
 
@@ -60,6 +61,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // Ignore logout network errors
     }
+    resetAuthRefreshGuard();
     // Clear private cached data on logout
     queryClient.clear();
     await refetch();

@@ -30,6 +30,9 @@ const envSchema = z.object({
     .string()
     .optional()
     .transform((val) => val === "true"),
+  AUTH_RATE_LIMIT_WINDOW_MS: z.coerce.number().int().positive().default(3_600_000),
+  AUTH_RATE_LIMIT_MAX: z.coerce.number().int().positive().default(100),
+  TRUST_PROXY_HOPS: z.coerce.number().int().nonnegative().default(2),
 
   SUPABASE_URL: z.string().optional(),
   SUPABASE_SERVICE_ROLE_KEY: z.string().optional(),

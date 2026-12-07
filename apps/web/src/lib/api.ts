@@ -31,8 +31,14 @@ export class ApiClientError extends Error {
 }
 
 let refreshPromise: Promise<boolean> | null = null;
+let refreshBlockedUntil = 0;
+
+export function resetAuthRefreshGuard(): void {
+  refreshBlockedUntil = 0;
+}
 
 async function tryRefreshSession(): Promise<boolean> {
+  if (Date.now() < refreshBlockedUntil) return false;
   if (refreshPromise) return refreshPromise;
   refreshPromise = (async () => {
     try {
@@ -41,7 +47,17 @@ async function tryRefreshSession(): Promise<boolean> {
         credentials: "include",
         headers: { "Content-Type": "application/json" },
       });
-      return res.ok;
+      if (res.status === 429) {
+        const retrySec = Number(res.headers.get("Retry-After")) || 60;
+        refreshBlockedUntil = Date.now() + retrySec * 1000;
+        return false;
+      }
+      if (!res.ok) {
+        // Avoid repeated /auth/refresh calls when no valid session cookie exists
+        refreshBlockedUntil = Date.now() + 60_000;
+        return false;
+      }
+      return true;
     } catch {
       return false;
     } finally {
@@ -49,6 +65,16 @@ async function tryRefreshSession(): Promise<boolean> {
     }
   })();
   return refreshPromise;
+}
+
+function shouldAttemptRefresh(path: string): boolean {
+  return (
+    !path.startsWith("/auth/login") &&
+    !path.startsWith("/auth/refresh") &&
+    !path.startsWith("/auth/register") &&
+    !path.startsWith("/auth/password-reset") &&
+    !path.startsWith("/auth/activate-account")
+  );
 }
 
 export async function apiRequest<T>(
@@ -71,7 +97,7 @@ export async function apiRequest<T>(
     headers: reqHeaders,
   });
 
-  if (res.status === 401 && !skipAuthRefresh && !path.startsWith("/auth/login") && !path.startsWith("/auth/refresh")) {
+  if (res.status === 401 && !skipAuthRefresh && shouldAttemptRefresh(path)) {
     const refreshed = await tryRefreshSession();
     if (refreshed) {
       res = await fetch(`${API_BASE}${path}`, {
@@ -84,6 +110,17 @@ export async function apiRequest<T>(
 
   const json = await res.json().catch(() => null);
   if (!res.ok || !json?.success) {
+    if (res.status === 429) {
+      const retrySec = Number(res.headers.get("Retry-After")) || json?.error?.retryAfterSeconds;
+      const fallbackMsg = retrySec
+        ? `Too many attempts. Please wait ${retrySec} seconds and try again.`
+        : "Too many attempts. Please wait a moment and try again.";
+      throw new ApiClientError(
+        429,
+        json?.error?.code ?? "RATE_LIMITED",
+        json?.error?.message ?? fallbackMsg
+      );
+    }
     throw new ApiClientError(
       res.status,
       json?.error?.code ?? "REQUEST_FAILED",

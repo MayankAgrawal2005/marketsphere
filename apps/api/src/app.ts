@@ -41,7 +41,7 @@ export function createApp() {
   const app = express();
   const env = getEnv();
 
-  app.set("trust proxy", 1);
+  app.set("trust proxy", env.TRUST_PROXY_HOPS);
   app.use(requestIdMiddleware);
   app.use(
     helmet({
