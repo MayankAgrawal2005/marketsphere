@@ -3,6 +3,7 @@ import { authRateLimiter } from "../../middleware/rateLimit.js";
 import { requireAuth } from "../../middleware/auth.js";
 import { validateBody } from "../../middleware/validate.js";
 import {
+  activateStaffAccountSchema,
   changePasswordSchema,
   loginSchema,
   registerCustomerSchema,
@@ -47,4 +48,15 @@ authRouter.post(
   authRateLimiter,
   validateBody(resetPasswordSchema),
   controller.resetPasswordHandler
+);
+authRouter.get(
+  "/activate-account/verify",
+  authRateLimiter,
+  controller.verifyStaffInvitationHandler
+);
+authRouter.post(
+  "/activate-account",
+  authRateLimiter,
+  validateBody(activateStaffAccountSchema),
+  controller.activateStaffAccountHandler
 );

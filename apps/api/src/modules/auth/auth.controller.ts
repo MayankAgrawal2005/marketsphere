@@ -178,3 +178,28 @@ export async function resetPasswordHandler(req: Request, res: Response, next: Ne
     next(err);
   }
 }
+
+export async function verifyStaffInvitationHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const token = typeof req.query.token === "string" ? req.query.token.trim() : "";
+    if (!token) {
+      throw new UnauthorizedError("Invitation token is required.", "MISSING_TOKEN");
+    }
+    const details = await authService.verifyStaffInvitation(token);
+    sendSuccess(req, res, details);
+  } catch (err) {
+    next(err);
+  }
+}
+
+export async function activateStaffAccountHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const result = await authService.activateStaffAccount(req.body.token, req.body.password, {
+      requestId: req.requestId,
+      ipAddress: req.ip,
+    });
+    sendSuccess(req, res, result);
+  } catch (err) {
+    next(err);
+  }
+}

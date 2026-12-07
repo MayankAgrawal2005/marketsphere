@@ -38,6 +38,7 @@ const envSchema = z.object({
 
   RESERVATION_EXPIRY_MINUTES: z.coerce.number().int().positive().default(15),
   RETURN_WINDOW_DAYS: z.coerce.number().int().positive().default(7),
+  STAFF_INVITE_EXPIRES_HOURS: z.coerce.number().int().positive().default(24),
   DEFAULT_COMMISSION_BPS: z.coerce.number().int().nonnegative().max(5000).default(1000),
 
   PAYMENT_PROVIDER: z

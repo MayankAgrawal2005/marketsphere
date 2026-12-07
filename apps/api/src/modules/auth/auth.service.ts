@@ -205,6 +205,12 @@ export async function loginUser(
   }
 
   if (!user.isActive) {
+    if (user.activationPending) {
+      throw new UnauthorizedError(
+        "Your account is pending activation. Please use the invitation link sent to your email.",
+        "ACCOUNT_PENDING_ACTIVATION"
+      );
+    }
     throw new UnauthorizedError("Your account has been deactivated. Contact support.", "ACCOUNT_INACTIVE");
   }
 
@@ -445,4 +451,122 @@ export async function resetPasswordWithToken(token: string, newPassword: string)
       data: { revokedAt: new Date() },
     });
   });
+}
+
+export async function verifyStaffInvitation(token: string) {
+  const tokenHash = hashToken(token);
+  const invite = await prisma.staffInvitation.findUnique({
+    where: { tokenHash },
+    include: {
+      user: {
+        select: {
+          id: true,
+          email: true,
+          fullName: true,
+          role: true,
+          isActive: true,
+          activationPending: true,
+          warehouseAssignments: {
+            select: { warehouse: { select: { id: true, code: true, name: true } } },
+          },
+        },
+      },
+    },
+  });
+
+  if (!invite || invite.revokedAt || invite.acceptedAt) {
+    throw new BadRequestError(
+      "This invitation link is invalid or has already been used.",
+      "INVALID_INVITATION"
+    );
+  }
+  if (invite.expiresAt <= new Date()) {
+    throw new BadRequestError("Your invitation has expired.", "EXPIRED_INVITATION");
+  }
+
+  return {
+    valid: true,
+    fullName: invite.user.fullName,
+    email: invite.user.email,
+    role: invite.user.role,
+    warehouses: invite.user.warehouseAssignments.map((w) => w.warehouse),
+    expiresAt: invite.expiresAt,
+  };
+}
+
+export async function activateStaffAccount(
+  token: string,
+  password: string,
+  meta: { requestId?: string; ipAddress?: string }
+) {
+  const tokenHash = hashToken(token);
+  const invite = await prisma.staffInvitation.findUnique({
+    where: { tokenHash },
+    include: { user: { select: { id: true, email: true, role: true, fullName: true } } },
+  });
+
+  if (!invite || invite.revokedAt || invite.acceptedAt) {
+    throw new BadRequestError(
+      "This invitation link is invalid or has already been used.",
+      "INVALID_INVITATION"
+    );
+  }
+  if (invite.expiresAt <= new Date()) {
+    throw new BadRequestError("Your invitation has expired.", "EXPIRED_INVITATION");
+  }
+
+  const passwordHash = await bcrypt.hash(password, BCRYPT_ROUNDS);
+  const now = new Date();
+
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.staffInvitation.updateMany({
+      where: {
+        id: invite.id,
+        acceptedAt: null,
+        revokedAt: null,
+        expiresAt: { gt: now },
+      },
+      data: { acceptedAt: now },
+    });
+
+    if (claimed.count !== 1) {
+      throw new ConflictError(
+        "This invitation has already been used or expired.",
+        "INVITATION_ALREADY_USED"
+      );
+    }
+
+    await tx.user.update({
+      where: { id: invite.userId },
+      data: {
+        passwordHash,
+        isActive: true,
+        activationPending: false,
+      },
+    });
+
+    await tx.staffInvitation.updateMany({
+      where: { userId: invite.userId, id: { not: invite.id }, acceptedAt: null, revokedAt: null },
+      data: { revokedAt: now },
+    });
+
+    await recordAuditLog(
+      {
+        actorId: invite.userId,
+        actorRole: invite.user.role,
+        action: "STAFF_ACCOUNT_ACTIVATED",
+        entityType: "User",
+        entityId: invite.userId,
+        requestId: meta.requestId,
+        ipAddress: meta.ipAddress,
+      },
+      tx
+    );
+  });
+
+  return {
+    activated: true,
+    email: invite.user.email,
+    role: invite.user.role,
+  };
 }

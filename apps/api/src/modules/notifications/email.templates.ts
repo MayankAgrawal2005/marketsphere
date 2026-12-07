@@ -259,6 +259,89 @@ export function buildInboundShipmentTemplate(params: {
   };
 }
 
+export function buildStaffInvitationTemplate(params: {
+  fullName: string;
+  role: string;
+  warehouseNames?: string[];
+  activationUrl: string;
+  expiresHours: number;
+}): Omit<EmailMessage, "to"> {
+  const roleLabel = params.role
+    .toLowerCase()
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+  const warehouseLine =
+    params.warehouseNames && params.warehouseNames.length > 0
+      ? `<p style="font-size:14px;color:#334155;margin:0 0 12px;"><strong>Assigned Warehouse:</strong> ${escapeHtml(
+          params.warehouseNames.join(", ")
+        )}</p>`
+      : "";
+  const subject = "You're Invited to Activate Your MarketSphere Staff Account";
+  const html = wrapLayout(
+    subject,
+    `<h2 style="margin:0 0 12px;font-size:20px;color:#0f172a;">Welcome to MarketSphere Operations</h2>
+     <p style="font-size:14px;line-height:1.6;color:#334155;">Hi ${escapeHtml(
+       params.fullName
+     )}, an administrator has invited you to join MarketSphere as <strong>${escapeHtml(
+      roleLabel
+    )}</strong>.</p>
+     ${warehouseLine}
+     <p style="font-size:14px;line-height:1.6;color:#334155;">Click the button below to create your password and activate your account. This invitation expires in <strong>${
+       params.expiresHours
+     } hours</strong>.</p>
+     <p style="margin:24px 0;">
+       <a href="${escapeHtml(
+         params.activationUrl
+       )}" style="display:inline-block;background:#5B45F5;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 24px;border-radius:8px;">Activate Your Account</a>
+     </p>
+     <p style="font-size:12px;color:#64748b;word-break:break-all;">If the button doesn't work, copy and paste this link into your browser:<br />${escapeHtml(
+       params.activationUrl
+     )}</p>
+     <p style="font-size:12px;color:#64748b;margin-top:16px;">Need help? Contact your MarketSphere administrator.</p>`
+  );
+  const whText =
+    params.warehouseNames && params.warehouseNames.length > 0
+      ? ` Assigned Warehouse: ${params.warehouseNames.join(", ")}.`
+      : "";
+  return {
+    subject,
+    html,
+    text: `Hi ${params.fullName}, you have been invited to MarketSphere as ${roleLabel}.${whText} Activate your account within ${params.expiresHours} hours: ${params.activationUrl}`,
+  };
+}
+
+export function buildStaffRecoveryTemplate(params: {
+  fullName: string;
+  role: string;
+  resetUrl: string;
+}): Omit<EmailMessage, "to"> {
+  const roleLabel = params.role
+    .toLowerCase()
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+  const subject = "Set Up or Reset Your MarketSphere Staff Password";
+  const html = wrapLayout(
+    subject,
+    `<h2 style="margin:0 0 12px;font-size:20px;color:#0f172a;">Staff Password Setup</h2>
+     <p style="font-size:14px;line-height:1.6;color:#334155;">Hi ${escapeHtml(
+       params.fullName
+     )}, your MarketSphere administrator sent you a secure link to set up or reset the password for your <strong>${escapeHtml(
+      roleLabel
+    )}</strong> account.</p>
+     <p style="margin:24px 0;">
+       <a href="${escapeHtml(
+         params.resetUrl
+       )}" style="display:inline-block;background:#5B45F5;color:#ffffff;text-decoration:none;font-weight:600;font-size:14px;padding:12px 24px;border-radius:8px;">Set Your Password</a>
+     </p>
+     <p style="font-size:12px;color:#64748b;">This link expires in 24 hours. Your existing role and warehouse assignments remain unchanged.</p>`
+  );
+  return {
+    subject,
+    html,
+    text: `Hi ${params.fullName}, set up or reset your MarketSphere (${roleLabel}) password here (expires in 24 hours): ${params.resetUrl}`,
+  };
+}
+
 export function buildStaffWelcomeTemplate(params: {
   fullName: string;
   role: string;

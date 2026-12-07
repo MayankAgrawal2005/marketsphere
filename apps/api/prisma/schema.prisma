@@ -158,13 +158,15 @@ model User {
   passwordHash String
   fullName     String
   phone        String?
-  role         UserRole @default(CUSTOMER)
-  isActive     Boolean  @default(true)
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  role              UserRole @default(CUSTOMER)
+  isActive          Boolean  @default(true)
+  activationPending Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
 
   refreshTokens        RefreshToken[]
   passwordResetTokens  PasswordResetToken[]
+  staffInvitations     StaffInvitation[]
   seller               Seller?
   addresses            Address[]
   warehouseAssignments WarehouseOperatorAssignment[]
@@ -210,6 +212,21 @@ model PasswordResetToken {
   expiresAt DateTime
   usedAt    DateTime?
   createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model StaffInvitation {
+  id          String    @id @default(cuid())
+  userId      String
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  revokedAt   DateTime?
+  createdById String?
+  createdAt   DateTime  @default(now())
 
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 

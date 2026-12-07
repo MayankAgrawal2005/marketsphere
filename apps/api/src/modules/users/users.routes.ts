@@ -1,13 +1,24 @@
+import crypto from "node:crypto";
 import { Router } from "express";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
+import { getEnv } from "../../config/env.js";
 import { prisma } from "../../lib/prisma.js";
 import { requireAuth, requireRoles } from "../../middleware/auth.js";
 import { validateBody } from "../../middleware/validate.js";
 import { sendPaginated, sendSuccess } from "../../lib/response.js";
 import { recordAuditLog } from "../../lib/audit.js";
-import { enqueueOutboxEvent } from "../../lib/outbox.js";
-import { ConflictError, ForbiddenError, NotFoundError } from "../../lib/errors.js";
+import { sendTransactionalEmail } from "../notifications/email.service.js";
+import {
+  buildStaffInvitationTemplate,
+  buildStaffRecoveryTemplate,
+} from "../notifications/email.templates.js";
+import {
+  BadRequestError,
+  ConflictError,
+  ForbiddenError,
+  NotFoundError,
+} from "../../lib/errors.js";
 
 export const usersRouter = Router();
 
@@ -30,12 +41,31 @@ const updateProfileSchema = z.object({
 
 const createStaffSchema = z.object({
   email: z.string().email().toLowerCase().trim(),
-  password: z.string().min(8).max(128),
   fullName: z.string().min(2).max(100).trim(),
   phone: z.string().min(7).max(20).trim().optional(),
   role: z.enum(["WAREHOUSE_OPERATOR", "SUPPORT_AGENT", "MARKETPLACE_ADMIN"]),
   warehouseIds: z.array(z.string()).optional(),
 });
+
+function hashToken(raw: string): string {
+  return crypto.createHash("sha256").update(raw).digest("hex");
+}
+
+function computeInvitationStatus(user: {
+  isActive: boolean;
+  activationPending: boolean;
+  staffInvitations?: { expiresAt: Date; acceptedAt: Date | null; revokedAt: Date | null }[];
+}): "ACTIVE" | "PENDING_ACTIVATION" | "INVITATION_EXPIRED" | "DEACTIVATED" {
+  if (user.isActive && !user.activationPending) return "ACTIVE";
+  if (user.activationPending) {
+    const latest = user.staffInvitations?.[0];
+    if (!latest || latest.revokedAt || latest.expiresAt <= new Date()) {
+      return "INVITATION_EXPIRED";
+    }
+    return "PENDING_ACTIVATION";
+  }
+  return "DEACTIVATED";
+}
 
 // Profile update (explicitly prevents role or privilege escalation)
 usersRouter.patch("/me", requireAuth, validateBody(updateProfileSchema), async (req, res, next) => {
@@ -186,22 +216,33 @@ usersRouter.get("/", requireAuth, requireRoles("MARKETPLACE_ADMIN"), async (req,
           phone: true,
           role: true,
           isActive: true,
+          activationPending: true,
           createdAt: true,
           warehouseAssignments: {
             select: { warehouse: { select: { id: true, code: true, name: true } } },
+          },
+          staffInvitations: {
+            orderBy: { createdAt: "desc" },
+            take: 1,
+            select: { id: true, expiresAt: true, acceptedAt: true, revokedAt: true, createdAt: true },
           },
         },
       }),
       prisma.user.count({ where }),
     ]);
 
-    sendPaginated(req, res, items, page, limit, total);
+    const enriched = items.map((u) => ({
+      ...u,
+      invitationStatus: computeInvitationStatus(u),
+    }));
+
+    sendPaginated(req, res, enriched, page, limit, total);
   } catch (err) {
     next(err);
   }
 });
 
-// Admin: Create staff account
+// Admin: Create staff account & send activation invitation (never sends plaintext passwords)
 usersRouter.post(
   "/staff",
   requireAuth,
@@ -212,53 +253,290 @@ usersRouter.post(
       const existing = await prisma.user.findUnique({ where: { email: req.body.email } });
       if (existing) throw new ConflictError("An account with this email already exists.");
 
-      const passwordHash = await bcrypt.hash(req.body.password, 10);
-      const user = await prisma.$transaction(async (tx) => {
-        const created = await tx.user.create({
+      if (
+        req.body.role === "WAREHOUSE_OPERATOR" &&
+        (!req.body.warehouseIds || req.body.warehouseIds.length === 0)
+      ) {
+        throw new BadRequestError("Please assign at least one warehouse for a warehouse operator.");
+      }
+
+      const env = getEnv();
+      const rawToken = crypto.randomBytes(32).toString("hex");
+      const tokenHash = hashToken(rawToken);
+      const expiresAt = new Date(Date.now() + env.STAFF_INVITE_EXPIRES_HOURS * 3600 * 1000);
+      const unguessableHash = await bcrypt.hash(crypto.randomBytes(32).toString("hex"), 12);
+
+      const { created, warehouseNames } = await prisma.$transaction(async (tx) => {
+        const user = await tx.user.create({
           data: {
             email: req.body.email,
-            passwordHash,
+            passwordHash: unguessableHash,
             fullName: req.body.fullName,
             phone: req.body.phone,
             role: req.body.role,
-            isActive: true,
+            isActive: false,
+            activationPending: true,
           },
-          select: { id: true, email: true, fullName: true, role: true, isActive: true },
+          select: {
+            id: true,
+            email: true,
+            fullName: true,
+            role: true,
+            isActive: true,
+            activationPending: true,
+          },
         });
 
+        const assignedNames: string[] = [];
         if (req.body.role === "WAREHOUSE_OPERATOR" && req.body.warehouseIds?.length) {
-          for (const warehouseId of req.body.warehouseIds) {
+          const warehouses = await tx.warehouse.findMany({
+            where: { id: { in: req.body.warehouseIds } },
+            select: { id: true, name: true, code: true },
+          });
+          for (const w of warehouses) {
             await tx.warehouseOperatorAssignment.create({
-              data: { warehouseId, userId: created.id },
+              data: { warehouseId: w.id, userId: user.id },
             });
+            assignedNames.push(`${w.name} (${w.code})`);
           }
         }
+
+        const invite = await tx.staffInvitation.create({
+          data: {
+            userId: user.id,
+            tokenHash,
+            expiresAt,
+            createdById: req.user!.id,
+          },
+        });
 
         await recordAuditLog(
           {
             actorId: req.user!.id,
             actorRole: req.user!.role,
-            action: "STAFF_CREATED",
+            action: "STAFF_INVITED",
             entityType: "User",
-            entityId: created.id,
-            metadata: { role: req.body.role },
+            entityId: user.id,
+            metadata: { role: req.body.role, invitationId: invite.id },
             requestId: req.requestId,
           },
           tx
         );
 
-        await enqueueOutboxEvent(
-          "EMAIL_STAFF_WELCOME",
-          "User",
-          created.id,
-          { email: created.email, fullName: created.fullName, role: created.role },
-          tx
-        );
-
-        return created;
+        return { created: user, warehouseNames: assignedNames };
       });
 
-      sendSuccess(req, res, { user }, 201);
+      const activationUrl = `${env.FRONTEND_URL.replace(/\/$/, "")}/activate-account?token=${encodeURIComponent(
+        rawToken
+      )}`;
+      const tpl = buildStaffInvitationTemplate({
+        fullName: created.fullName,
+        role: created.role,
+        warehouseNames,
+        activationUrl,
+        expiresHours: env.STAFF_INVITE_EXPIRES_HOURS,
+      });
+      const emailRes = await sendTransactionalEmail({
+        dedupeKey: `staff-invite:${created.id}:${tokenHash.slice(0, 16)}`,
+        to: created.email,
+        templateName: "STAFF_INVITATION",
+        ...tpl,
+      });
+
+      sendSuccess(
+        req,
+        res,
+        {
+          user: { ...created, invitationStatus: "PENDING_ACTIVATION" },
+          emailStatus: emailRes.status,
+        },
+        201
+      );
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Admin: Resend staff invitation (invalidates previous unused tokens)
+usersRouter.post(
+  "/staff/:id/resend-invitation",
+  requireAuth,
+  requireRoles("MARKETPLACE_ADMIN"),
+  async (req, res, next) => {
+    try {
+      const target = await prisma.user.findUnique({
+        where: { id: String(req.params.id) },
+        include: {
+          warehouseAssignments: { include: { warehouse: { select: { name: true, code: true } } } },
+        },
+      });
+      if (!target) throw new NotFoundError("Staff user not found.");
+      if (target.role === "CUSTOMER" || target.role === "SELLER") {
+        throw new BadRequestError("Invitations apply only to internal staff accounts.");
+      }
+      if (target.isActive && !target.activationPending) {
+        throw new ConflictError("This staff account is already active. Use password recovery instead.");
+      }
+
+      const env = getEnv();
+      const rawToken = crypto.randomBytes(32).toString("hex");
+      const tokenHash = hashToken(rawToken);
+      const expiresAt = new Date(Date.now() + env.STAFF_INVITE_EXPIRES_HOURS * 3600 * 1000);
+
+      await prisma.$transaction(async (tx) => {
+        await tx.staffInvitation.updateMany({
+          where: { userId: target.id, acceptedAt: null, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        await tx.user.update({
+          where: { id: target.id },
+          data: { isActive: false, activationPending: true },
+        });
+        await tx.staffInvitation.create({
+          data: {
+            userId: target.id,
+            tokenHash,
+            expiresAt,
+            createdById: req.user!.id,
+          },
+        });
+        await recordAuditLog(
+          {
+            actorId: req.user!.id,
+            actorRole: req.user!.role,
+            action: "STAFF_INVITATION_RESENT",
+            entityType: "User",
+            entityId: target.id,
+            requestId: req.requestId,
+          },
+          tx
+        );
+      });
+
+      const activationUrl = `${env.FRONTEND_URL.replace(/\/$/, "")}/activate-account?token=${encodeURIComponent(
+        rawToken
+      )}`;
+      const tpl = buildStaffInvitationTemplate({
+        fullName: target.fullName,
+        role: target.role,
+        warehouseNames: target.warehouseAssignments.map(
+          (w) => `${w.warehouse.name} (${w.warehouse.code})`
+        ),
+        activationUrl,
+        expiresHours: env.STAFF_INVITE_EXPIRES_HOURS,
+      });
+      const emailRes = await sendTransactionalEmail({
+        dedupeKey: `staff-invite:${target.id}:${tokenHash.slice(0, 16)}`,
+        to: target.email,
+        templateName: "STAFF_INVITATION",
+        ...tpl,
+      });
+
+      sendSuccess(req, res, {
+        invitationStatus: "PENDING_ACTIVATION",
+        emailStatus: emailRes.status,
+      });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Admin: Revoke pending staff invitation
+usersRouter.post(
+  "/staff/:id/revoke-invitation",
+  requireAuth,
+  requireRoles("MARKETPLACE_ADMIN"),
+  async (req, res, next) => {
+    try {
+      const target = await prisma.user.findUnique({ where: { id: String(req.params.id) } });
+      if (!target) throw new NotFoundError("Staff user not found.");
+
+      await prisma.$transaction(async (tx) => {
+        await tx.staffInvitation.updateMany({
+          where: { userId: target.id, acceptedAt: null, revokedAt: null },
+          data: { revokedAt: new Date() },
+        });
+        await tx.user.update({
+          where: { id: target.id },
+          data: { activationPending: false, isActive: false },
+        });
+        await recordAuditLog(
+          {
+            actorId: req.user!.id,
+            actorRole: req.user!.role,
+            action: "STAFF_INVITATION_REVOKED",
+            entityType: "User",
+            entityId: target.id,
+            requestId: req.requestId,
+          },
+          tx
+        );
+      });
+
+      sendSuccess(req, res, { revoked: true });
+    } catch (err) {
+      next(err);
+    }
+  }
+);
+
+// Admin: Send password setup / recovery link to an existing staff account
+usersRouter.post(
+  "/staff/:id/send-recovery",
+  requireAuth,
+  requireRoles("MARKETPLACE_ADMIN"),
+  async (req, res, next) => {
+    try {
+      const target = await prisma.user.findUnique({ where: { id: String(req.params.id) } });
+      if (!target) throw new NotFoundError("Staff user not found.");
+      if (target.role === "CUSTOMER" || target.role === "SELLER") {
+        throw new BadRequestError("Use customer/seller password reset instead.");
+      }
+
+      const env = getEnv();
+      const rawToken = crypto.randomBytes(32).toString("hex");
+      const tokenHash = hashToken(rawToken);
+      const expiresAt = new Date(Date.now() + 24 * 3600 * 1000);
+
+      await prisma.$transaction(async (tx) => {
+        await tx.passwordResetToken.create({
+          data: {
+            userId: target.id,
+            tokenHash,
+            expiresAt,
+          },
+        });
+        await recordAuditLog(
+          {
+            actorId: req.user!.id,
+            actorRole: req.user!.role,
+            action: "STAFF_RECOVERY_SENT",
+            entityType: "User",
+            entityId: target.id,
+            requestId: req.requestId,
+          },
+          tx
+        );
+      });
+
+      const resetUrl = `${env.FRONTEND_URL.replace(/\/$/, "")}/login?resetToken=${encodeURIComponent(
+        rawToken
+      )}`;
+      const tpl = buildStaffRecoveryTemplate({
+        fullName: target.fullName,
+        role: target.role,
+        resetUrl,
+      });
+      const emailRes = await sendTransactionalEmail({
+        dedupeKey: `staff-recovery:${target.id}:${tokenHash.slice(0, 16)}`,
+        to: target.email,
+        templateName: "STAFF_RECOVERY",
+        ...tpl,
+      });
+
+      sendSuccess(req, res, { sent: emailRes.status === "SENT", emailStatus: emailRes.status });
     } catch (err) {
       next(err);
     }
